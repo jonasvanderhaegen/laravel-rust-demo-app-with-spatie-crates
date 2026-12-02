@@ -16,6 +16,7 @@ jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
+        timeout-minutes: 30
         services:
             postgres:
                 image: postgres:18-alpine
@@ -32,20 +33,21 @@ jobs:
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_TEST_DEBUG: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: rustfmt, clippy
+            # Installs the version and components pinned in rust-toolchain.toml.
+            - name: Install Rust
+              run: rustup toolchain install
 
             - name: Check formatting
               run: cargo fmt --check
 
-            - uses: Swatinem/rust-cache@v2
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
               with:
                   cache-on-failure: true
 
@@ -53,15 +55,16 @@ jobs:
               run: cargo clippy --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --no-fail-fast
 
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24
                   cache: npm
