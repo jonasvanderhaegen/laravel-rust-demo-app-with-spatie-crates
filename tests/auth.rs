@@ -45,6 +45,20 @@ async fn emails_are_matched_case_insensitively(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
+#[laravel::test]
+async fn the_remember_checkbox_is_accepted_as_inertia_submits_it(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { password: "password" }).await?;
+
+    app.post("/login")
+        .header("X-Inertia", "true")
+        .json(json!({ "email": user.email, "password": "password", "remember": "true" }))
+        .await
+        .assert_authenticated_as(&user)
+        .assert_cookie_present("remember_web");
+
+    Ok(())
+}
+
 async fn a_wrong_password_is_rejected(app: Application) -> laravel::Result<()> {
     let user = create!(User::factory() { password: "password" }).await?;
 
