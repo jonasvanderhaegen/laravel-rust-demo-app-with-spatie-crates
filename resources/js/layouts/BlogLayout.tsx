@@ -22,7 +22,9 @@ interface Props {
 
 export default function BlogLayout({ title, locale, locales, children }: Props) {
     const { name, auth } = usePage<SharedProps>().props;
-    const path = usePage().url.split('?')[0];
+    const [path, search = ''] = usePage().url.split('?');
+    const query = Object.fromEntries(new URLSearchParams(search));
+    delete query.locale;
 
     return (
         <>
@@ -40,7 +42,7 @@ export default function BlogLayout({ title, locale, locales, children }: Props) 
                             {locales.map((option) => (
                                 <Link
                                     key={option}
-                                    href={blogUrl(path, option)}
+                                    href={blogUrl(path, option, query)}
                                     className={`uppercase ${option === locale ? 'font-medium' : 'text-[#706f6c] hover:text-[#1b1b18]'}`}
                                 >
                                     {option}

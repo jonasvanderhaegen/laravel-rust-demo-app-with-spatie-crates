@@ -1,6 +1,8 @@
 import { Link } from '@inertiajs/react';
 
 import Pagination from '../../components/Pagination';
+import PublishedDate from '../../components/PublishedDate';
+import TagList from '../../components/TagList';
 import BlogLayout, { blogUrl } from '../../layouts/BlogLayout';
 import type { Paginated } from '../../types';
 import type { PostSummary } from '../../types/blog';
@@ -41,11 +43,7 @@ export default function Index({ posts, tag, locale, locales }: Props) {
                             >
                                 {post.title}
                             </Link>
-                            {post.published_at && (
-                                <time dateTime={post.published_at} className="text-sm text-[#706f6c]">
-                                    {new Date(post.published_at).toLocaleDateString(locale)}
-                                </time>
-                            )}
+                            <PublishedDate at={post.published_at} locale={locale} />
                             {post.excerpt && <p>{post.excerpt}</p>}
                             <TagList tags={post.tags} locale={locale} />
                         </li>
@@ -54,24 +52,5 @@ export default function Index({ posts, tag, locale, locales }: Props) {
             )}
             <Pagination links={posts.links} />
         </BlogLayout>
-    );
-}
-
-export function TagList({ tags, locale }: { tags: string[]; locale: string }) {
-    if (tags.length === 0) return null;
-
-    return (
-        <ul className="flex flex-wrap gap-2 text-xs">
-            {tags.map((tag) => (
-                <li key={tag}>
-                    <Link
-                        href={blogUrl('/blog', locale, { tag })}
-                        className="rounded-full border border-[#19140035] px-2 py-0.5 hover:bg-black/5"
-                    >
-                        {tag}
-                    </Link>
-                </li>
-            ))}
-        </ul>
     );
 }

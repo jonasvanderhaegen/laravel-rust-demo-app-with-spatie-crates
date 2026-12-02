@@ -78,7 +78,7 @@ async fn bodies_render_markdown_and_escape_raw_html(app: Application) -> laravel
     published(
         "markdown",
         json!({ "en": "Markdown" }),
-        json!({ "en": "## Getting started\n\n<script>alert(1)</script>\n\n| a | b |\n|---|---|\n| 1 | 2 |" }),
+        json!({ "en": "## Getting started\n\n<script>alert(1)</script>\n\n[link](javascript:alert(1)) ![image](javascript:alert(2))\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```" }),
     )
     .await?;
 
@@ -90,7 +90,9 @@ async fn bodies_render_markdown_and_escape_raw_html(app: Application) -> laravel
             html.contains(r#"id="getting-started""#)
                 && html.contains("heading-anchor")
                 && html.contains("<table>")
+                && html.contains("hl-keyword")
                 && !html.contains("<script>")
+                && !html.contains("javascript:")
         });
 
     Ok(())
@@ -163,4 +165,40 @@ async fn the_api_lists_published_posts_as_json(app: Application) -> laravel::Res
 async fn the_api_rejects_unknown_filters_and_sorts(app: Application) {
     app.get("/api/posts?filter%5Buser_id%5D=1").await.assert_status(400);
     app.get("/api/posts?sort=slug").await.assert_status(400);
+}
+
+#[laravel::test]
+async fn blog_pages_keep_the_locale_and_tag_in_their_links(app: Application) -> laravel::Result<()> {
+    let tags = Tags::new(locales::DEFAULT)?;
+    for post in Post::factory().published().count(11).create().await? {
+        post.taggable().sync_names(&tags, &["Rust"], None).await?;
+    }
+
+    app.get("/blog?locale=nl&tag=Rust")
+        .await
+        .assert_inertia()
+        .equals("posts.last_page", 2)
+        .has_count("posts.data", 10)
+        .satisfies::<Vec<Value>>("posts.links", |links| {
+            links
+                .iter()
+                .filter_map(|link| link["url"].as_str())
+                .any(|url| url.contains("page=2") && url.contains("locale=nl") && url.contains("tag=Rust"))
+        });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_api_paginates(app: Application) -> laravel::Result<()> {
+    Post::factory().published().count(16).create().await?;
+
+    app.get("/api/posts?page=2")
+        .await
+        .assert_ok()
+        .assert_json_path("current_page", 2)
+        .assert_json_path("total", 16)
+        .assert_json_path_where::<Vec<Value>>("data", |rows| rows.len() == 1);
+
+    Ok(())
 }

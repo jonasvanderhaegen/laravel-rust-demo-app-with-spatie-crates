@@ -3,12 +3,13 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use laravel::storage;
 use laravel::task;
 use spatie_image::image::{ImageFormat, ImageReader};
 use spatie_image::{Fit, Image};
-use spatie_image_optimizer::{OptimizerChainFactory, TracingLogger};
+use spatie_image_optimizer::{OptimizerChain, OptimizerChainFactory, TracingLogger};
 
 use crate::config::media::Media;
 use crate::models::User;
@@ -21,6 +22,9 @@ pub const SIZE: u32 = 256;
 pub const MAX_SOURCE_SIDE: u32 = 6000;
 
 const QUALITY: u8 = 85;
+
+/// Optimizer round trips go through `<temp dir>/<TEMP_PREFIX><pid>-<n>.jpg`.
+pub const TEMP_PREFIX: &str = "avatar-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum AvatarError {
@@ -40,8 +44,12 @@ impl From<laravel::Error> for AvatarError {
 
 /// Replaces the user's avatar with a square crop of `source`.
 pub async fn replace(user: &mut User, source: Vec<u8>) -> Result<(), AvatarError> {
-    let optimize = laravel::config().section::<Media>().optimize_images;
-    let avatar = task::spawn_blocking(move || render(&source, optimize))
+    let optimizer = laravel::config()
+        .section::<Media>()
+        .optimize_images
+        .then(optimizer)
+        .flatten();
+    let avatar = task::spawn_blocking(move || render(&source, optimizer))
         .await
         .map_err(laravel::Error::from)??;
 
@@ -50,13 +58,12 @@ pub async fn replace(user: &mut User, source: Vec<u8>) -> Result<(), AvatarError
         user.id,
         laravel::now().timestamp().as_millisecond()
     );
-    let disk = storage::disk("public")?;
-    disk.put(&path, avatar).await?;
+    storage::disk("public")?.put(&path, avatar).await?;
 
     let previous = user.avatar_path.clone();
     user.update().avatar_path(Some(path)).await?;
     if let Some(previous) = previous {
-        disk.delete(&previous).await?;
+        discard(&previous).await;
     }
 
     Ok(())
@@ -68,7 +75,7 @@ pub async fn remove(user: &mut User) -> laravel::Result<()> {
     };
 
     user.update().avatar_path(None::<String>).await?;
-    storage::disk("public")?.delete(&previous).await?;
+    discard(&previous).await;
 
     Ok(())
 }
@@ -80,8 +87,9 @@ pub async fn url(user: &User) -> laravel::Result<Option<String>> {
     }
 }
 
-/// Crops `source` to a centered square and encodes it as JPEG. CPU-bound.
-pub fn render(source: &[u8], optimize: bool) -> Result<Vec<u8>, AvatarError> {
+/// Crops `source` to a centered square and encodes it as JPEG, then runs the
+/// optimizer when one is given. CPU-bound: call it from the blocking pool.
+pub fn render(source: &[u8], optimizer: Option<OptimizerChain>) -> Result<Vec<u8>, AvatarError> {
     let (width, height) = ImageReader::new(Cursor::new(source))
         .with_guessed_format()
         .map_err(|_| AvatarError::Unreadable)?
@@ -97,29 +105,58 @@ pub fn render(source: &[u8], optimize: bool) -> Result<Vec<u8>, AvatarError> {
         .and_then(|image| image.encode(ImageFormat::Jpeg))
         .map_err(|_| AvatarError::Unreadable)?;
 
-    if optimize { Ok(optimized(avatar)?) } else { Ok(avatar) }
+    Ok(match optimizer {
+        Some(chain) => optimized(avatar, &chain),
+        None => avatar,
+    })
 }
 
-/// Runs the optimizer binaries on the encoded JPEG. Missing binaries are logged
-/// and skipped, and `safe_output` keeps the original unless the result is smaller.
-fn optimized(avatar: Vec<u8>) -> Result<Vec<u8>, laravel::Error> {
+/// The host's optimizer binaries at avatar quality. Tools that are not installed
+/// are logged and skipped, and `safe_output` keeps the original unless the
+/// optimized file is smaller.
+fn optimizer() -> Option<OptimizerChain> {
+    match OptimizerChainFactory::with_quality(QUALITY) {
+        Ok(chain) => Some(chain.safe_output(true).use_logger(TracingLogger)),
+        Err(error) => {
+            tracing::warn!(%error, "avatar optimizer unavailable");
+            None
+        }
+    }
+}
+
+/// The optimizer works on files, so the bytes take a round trip through a
+/// temporary one. A failed optimization is not worth a failed upload.
+fn optimized(avatar: Vec<u8>, chain: &OptimizerChain) -> Vec<u8> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let path = std::env::temp_dir().join(format!(
-        "avatar-{}-{}.jpg",
+        "{TEMP_PREFIX}{}-{}.jpg",
         std::process::id(),
-        laravel::now().timestamp().as_nanosecond()
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::write(&path, &avatar)?;
 
-    let result = optimize_file(&path).and_then(|()| Ok(std::fs::read(&path)?));
+    let result = optimize_through(&path, &avatar, chain);
     let _ = std::fs::remove_file(&path);
-    result
+
+    result.unwrap_or_else(|error| {
+        tracing::warn!(%error, "avatar optimization failed, keeping the unoptimized image");
+        avatar
+    })
 }
 
-fn optimize_file(path: &Path) -> Result<(), laravel::Error> {
-    OptimizerChainFactory::with_quality(QUALITY)
-        .map_err(|error| laravel::Error::new(500, error))?
-        .safe_output(true)
-        .use_logger(TracingLogger)
-        .optimize(path)
-        .map_err(|error| laravel::Error::new(500, error))
+fn optimize_through(path: &Path, avatar: &[u8], chain: &OptimizerChain) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    std::fs::write(path, avatar)?;
+    chain.optimize(path)?;
+    Ok(std::fs::read(path)?)
+}
+
+/// Best effort: the database already points elsewhere, so a file left behind
+/// is clutter rather than a reason to fail the request.
+async fn discard(path: &str) {
+    let deleted = match storage::disk("public") {
+        Ok(disk) => disk.delete(path).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = deleted {
+        tracing::warn!(%path, %error, "could not delete an old avatar");
+    }
 }
