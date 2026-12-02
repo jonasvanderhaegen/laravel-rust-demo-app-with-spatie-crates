@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::ValidRequest;
 
+use crate::actions::audit;
 use crate::http::handlers::dashboard;
 use crate::models::User;
 
@@ -31,20 +32,29 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
 
     rate_limit::check(&key, limit).await??;
 
-    if let Err(error) = auth.attempt(&email, &login.password).remember(login.remember).await {
-        rate_limit::hit(&key, limit).await?;
-        return Err(error);
-    }
+    let user = match auth.attempt(&email, &login.password).remember(login.remember).await {
+        Ok(user) => user,
+        Err(error) => {
+            rate_limit::hit(&key, limit).await?;
+            return Err(error);
+        }
+    };
 
     rate_limit::clear(&key).await?;
+    audit::logged_in(&user, login.request().ip()).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
 }
 
 pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {
-    auth.logout().await?;
+    let user = auth.user().await?;
 
+    auth.logout().await?;
     inertia.clear_history();
+
+    if let Some(user) = user {
+        audit::logged_out(&user).await?;
+    }
 
     Ok(Redirect::to("/"))
 }

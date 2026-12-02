@@ -1,7 +1,7 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, dashboard, registrations, sessions, welcome};
+use crate::http::handlers::{admin, dashboard, password, profile, registrations, sessions, welcome};
 use crate::http::middleware::permission;
 use crate::support::access;
 
@@ -19,9 +19,18 @@ pub fn routes(route: &mut Router) {
         route.get("/dashboard", dashboard::show);
         route.post("/logout", sessions::destroy);
 
+        route.get("/settings/profile", profile::edit);
+        route.put("/settings/profile", profile::update);
+        route.get("/settings/password", password::edit);
+        route.put("/settings/password", password::update);
+
         route.middleware(permission(access::MANAGE_USERS)).group(|route| {
             route.get("/admin/users", admin::users::index);
             route.put("/admin/users/{user}/roles", admin::user_roles::update);
+        });
+
+        route.middleware(permission(access::VIEW_ACTIVITY)).group(|route| {
+            route.get("/admin/activity", admin::activity::index);
         });
     });
 

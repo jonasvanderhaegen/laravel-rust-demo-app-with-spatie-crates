@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use spatie_permission::{PermissionRegistrar, Role};
 
+use crate::actions::audit;
 use crate::models::User;
 use crate::support::access;
 
@@ -32,10 +33,11 @@ pub async fn update(
         invalid!(roles => "You cannot remove your own admin role.");
     }
 
-    registrar
-        .for_model(&user)?
-        .sync_roles(form.roles.iter().map(String::as_str))
-        .await?;
+    let assignments = registrar.for_model(&user)?;
+    let old = assignments.get_role_names().await?;
+
+    assignments.sync_roles(form.roles.iter().map(String::as_str)).await?;
+    audit::roles_changed(&admin, &user, &old, &form.roles).await?;
 
     Ok(Redirect::back().with("status", format!("Roles updated for {}.", user.name)))
 }

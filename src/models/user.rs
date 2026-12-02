@@ -2,6 +2,7 @@ use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use spatie_activitylog::{ActivityModel, LogOptions};
 
 #[model]
 #[derive(Authenticatable)]
@@ -16,6 +17,16 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl ActivityModel for User {
+    fn get_activitylog_options(&self) -> LogOptions {
+        LogOptions::defaults()
+            .log_only(["name", "email", "email_verified_at"])
+            .log_only_dirty()
+            .dont_log_empty_changes()
+            .use_log_name("users")
+    }
 }
 
 #[factory(User)]

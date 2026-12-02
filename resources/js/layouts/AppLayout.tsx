@@ -28,8 +28,17 @@ export default function AppLayout({ title, children }: Props) {
                                 Users
                             </Link>
                         )}
+                        {auth.user?.permissions.includes('view activity') && (
+                            <Link href="/admin/activity" className="text-[#706f6c] hover:text-[#1b1b18]">
+                                Activity
+                            </Link>
+                        )}
                         <div className="ml-auto flex items-center gap-4">
-                            {auth.user && <span className="text-[#706f6c]">{auth.user.name}</span>}
+                            {auth.user && (
+                                <Link href="/settings/profile" className="text-[#706f6c] hover:text-[#1b1b18]">
+                                    {auth.user.name}
+                                </Link>
+                            )}
                             <Link
                                 href="/logout"
                                 method="post"

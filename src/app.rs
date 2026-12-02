@@ -2,7 +2,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 use spatie_permission::Role;
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{ActivityCauser, HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
 
@@ -12,6 +12,10 @@ pub fn configure() -> ApplicationBuilder {
         .with_schema(laravel::db::schema!("database/schema"))
         .with_providers(|providers| {
             providers.add(spatie_permission::service_provider::<User, Role>());
+            providers.add(spatie_activitylog::service_provider());
+        })
+        .with_events(|events, _| {
+            spatie_activitylog::observe::<User>(events);
         })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
@@ -26,6 +30,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
+                    .append(ActivityCauser)
                     .append(example_middleware);
             });
         })

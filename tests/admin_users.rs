@@ -1,16 +1,11 @@
+mod support;
+
 use app::models::User;
 use app::seeders;
 use app::support::access;
 use laravel::testing::prelude::*;
 use spatie_permission::PermissionRegistrar;
-
-async fn user_with_role(role: &str) -> laravel::Result<User> {
-    let user = User::factory().create().await?;
-    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
-    registrar.for_model(&user)?.assign_role(role).await?;
-
-    Ok(user)
-}
+use support::user_with_role;
 
 async fn roles_of(user: &User) -> laravel::Result<Vec<String>> {
     let registrar = laravel::resolve::<PermissionRegistrar>().await?;
