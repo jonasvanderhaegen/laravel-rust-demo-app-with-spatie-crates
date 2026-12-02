@@ -20,9 +20,11 @@ jobs:
               uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
             # Queues the merge; GitHub completes it once the checks that main
-            # requires have passed.
-            - name: Enable auto-merge for minor and patch updates
-              if: steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch'
+            # requires have passed. Cargo updates merge only at patch level:
+            # most crates here are 0.x, where Cargo treats a minor bump
+            # (0.1 -> 0.2) as breaking.
+            - name: Enable auto-merge for safe updates
+              if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || (steps.metadata.outputs.update-type == 'version-update:semver-minor' && steps.metadata.outputs.package-ecosystem != 'cargo')
               run: gh pr merge --auto --squash "$PR_URL"
               env:
                   PR_URL: ${{ github.event.pull_request.html_url }}
