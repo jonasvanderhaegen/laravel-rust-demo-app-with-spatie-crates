@@ -23,6 +23,11 @@ export default function AppLayout({ title, children }: Props) {
                         <Link href="/dashboard" className="text-[#706f6c] hover:text-[#1b1b18]">
                             Dashboard
                         </Link>
+                        {auth.user?.permissions.includes('create posts') && (
+                            <Link href="/admin/posts" className="text-[#706f6c] hover:text-[#1b1b18]">
+                                Posts
+                            </Link>
+                        )}
                         {auth.user?.permissions.includes('manage users') && (
                             <Link href="/admin/users" className="text-[#706f6c] hover:text-[#1b1b18]">
                                 Users

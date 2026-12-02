@@ -32,6 +32,15 @@ pub fn routes(route: &mut Router) {
         route.middleware(permission(access::VIEW_ACTIVITY)).group(|route| {
             route.get("/admin/activity", admin::activity::index);
         });
+
+        route.get("/admin/posts", admin::posts::index);
+        route.get("/admin/posts/create", admin::posts::create);
+        route.post("/admin/posts", admin::posts::store);
+        route.get("/admin/posts/{post}/edit", admin::posts::edit);
+        route.put("/admin/posts/{post}", admin::posts::update);
+        route.delete("/admin/posts/{post}", admin::posts::destroy);
+        route.put("/admin/posts/{post}/publication", admin::post_publication::update);
+        route.delete("/admin/posts/{post}/publication", admin::post_publication::destroy);
     });
 
     route.fallback(async || laravel::abort(404));

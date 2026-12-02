@@ -1,15 +1,17 @@
 use laravel::auth::policy;
-use laravel::db::Json;
+use laravel::db::{Builder, Json};
 use laravel::model::{BelongsTo, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use serde::Serialize;
 use serde_json::{Value, json};
 use spatie_activitylog::{ActivityModel, LogOptions};
 use spatie_medialibrary::{HasMedia, MediaLibrary};
+use spatie_permission::PermissionRegistrar;
 use spatie_tags::HasTags;
 use spatie_translatable::HasTranslations;
 
 use crate::models::User;
-use crate::support::access;
+use crate::support::{access, locales};
 
 #[model(hooks)]
 pub struct Post {
@@ -95,35 +97,104 @@ impl PostFactory {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PostStatus {
+    Draft,
+    Scheduled,
+    Published,
+}
+
+impl Post {
+    /// Posts readers may see: published at a moment that has passed.
+    pub fn published() -> Builder<Post> {
+        Post::query().filter(Post::published_at.is_past())
+    }
+
+    pub fn status(&self) -> PostStatus {
+        match self.published_at {
+            None => PostStatus::Draft,
+            Some(at) if at > laravel::now().timestamp() => PostStatus::Scheduled,
+            Some(_) => PostStatus::Published,
+        }
+    }
+
+    /// The column's text in `locale`, falling back to the default locale.
+    pub fn translated(&self, column: &str, locale: &str) -> String {
+        self.translation_attribute(column)
+            .and_then(|value| value.get(locale).or_else(|| value.get(locales::DEFAULT)))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
+/// What a user may do with posts, read from their permissions in one lookup.
+pub struct PostAbilities {
+    user_id: i64,
+    create: bool,
+    edit_any: bool,
+    delete_any: bool,
+    publish: bool,
+}
+
+impl PostAbilities {
+    pub async fn of(user: &User) -> laravel::Result<Self> {
+        let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+        let permissions = registrar.for_model(user)?.get_all_permissions().await?;
+        let has = |name: &str| permissions.iter().any(|permission| permission.name == name);
+
+        Ok(Self {
+            user_id: user.id,
+            create: has(access::CREATE_POSTS),
+            edit_any: has(access::EDIT_ANY_POST),
+            delete_any: has(access::DELETE_ANY_POST),
+            publish: has(access::PUBLISH_POSTS),
+        })
+    }
+
+    pub fn can_create(&self) -> bool {
+        self.create
+    }
+
+    pub fn can_see_every_post(&self) -> bool {
+        self.edit_any
+    }
+
+    pub fn can_update(&self, post: &Post) -> bool {
+        self.edit_any || self.owns(post)
+    }
+
+    pub fn can_delete(&self, post: &Post) -> bool {
+        self.delete_any || self.owns(post)
+    }
+
+    pub fn can_publish(&self) -> bool {
+        self.publish
+    }
+
+    fn owns(&self, post: &Post) -> bool {
+        self.create && post.user_id == self.user_id
+    }
+}
+
 pub struct PostPolicy;
 
 #[policy]
 impl PostPolicy {
-    pub async fn view_any(user: &User) -> laravel::Result<bool> {
-        access::allows(user, access::CREATE_POSTS).await
-    }
-
     pub async fn create(user: &User) -> laravel::Result<bool> {
-        access::allows(user, access::CREATE_POSTS).await
+        Ok(PostAbilities::of(user).await?.can_create())
     }
 
     pub async fn update(user: &User, post: &Post) -> laravel::Result<bool> {
-        if access::allows(user, access::EDIT_ANY_POST).await? {
-            return Ok(true);
-        }
-
-        Ok(post.user_id == user.id && access::allows(user, access::CREATE_POSTS).await?)
+        Ok(PostAbilities::of(user).await?.can_update(post))
     }
 
     pub async fn delete(user: &User, post: &Post) -> laravel::Result<bool> {
-        if access::allows(user, access::DELETE_ANY_POST).await? {
-            return Ok(true);
-        }
-
-        Ok(post.user_id == user.id && access::allows(user, access::CREATE_POSTS).await?)
+        Ok(PostAbilities::of(user).await?.can_delete(post))
     }
 
     pub async fn publish(user: &User) -> laravel::Result<bool> {
-        access::allows(user, access::PUBLISH_POSTS).await
+        Ok(PostAbilities::of(user).await?.can_publish())
     }
 }

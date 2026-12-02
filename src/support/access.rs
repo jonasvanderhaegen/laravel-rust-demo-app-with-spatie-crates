@@ -34,10 +34,3 @@ pub const ROLES: [(&str, &[&str]); 3] = [
     ),
     (AUTHOR, &[CREATE_POSTS]),
 ];
-
-/// Whether the user holds a permission directly or through a role.
-pub async fn allows(user: &crate::models::User, permission: &str) -> laravel::Result<bool> {
-    let registrar = laravel::resolve::<spatie_permission::PermissionRegistrar>().await?;
-
-    registrar.for_model(user)?.check_permission_to(permission).await
-}
