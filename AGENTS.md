@@ -20,11 +20,12 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
+- Lint Rust: `scripts/clippy.sh` (clippy with `-D warnings`, failing on unused dependencies too; CI runs the same script)
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Git hooks (lefthook, installed by `npm install`): a commit applies `cargo clippy --fix`, `vp lint --fix`, rustfmt and `vp fmt` to the staged files and restages them; a push runs `scripts/clippy.sh`, `cargo fmt --check`, `npm run types:check` and `npm run check`. Never bypass them with `--no-verify` to get a failing check through; fix what they report.
 
 ## Conventions
 
