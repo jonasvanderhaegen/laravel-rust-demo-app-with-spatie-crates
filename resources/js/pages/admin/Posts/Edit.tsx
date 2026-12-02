@@ -6,14 +6,21 @@ import AppLayout from '../../../layouts/AppLayout';
 
 type Status = 'draft' | 'scheduled' | 'published';
 
+interface Cover {
+    url: string;
+    thumb: string;
+    webp: string;
+}
+
 interface Props {
     post: PostContent & { id: number; status: Status; published_at: string | null };
     locales: string[];
     can_publish: boolean;
     can_delete: boolean;
+    cover: Cover | null;
 }
 
-export default function Edit({ post, locales, can_publish, can_delete }: Props) {
+export default function Edit({ post, locales, can_publish, can_delete, cover }: Props) {
     return (
         <AppLayout title="Edit post">
             <div className="flex max-w-3xl flex-col gap-8">
@@ -32,6 +39,48 @@ export default function Edit({ post, locales, can_publish, can_delete }: Props) 
                         </>
                     )}
                 </Form>
+
+                <section className="flex flex-col gap-3 rounded-md border border-[#19140035] p-4 text-sm">
+                    <h2 className="font-medium">Cover image</h2>
+                    {cover ? (
+                        <img src={cover.thumb} alt="" className="w-80 rounded-md border border-[#19140015]" />
+                    ) : (
+                        <p className="text-[#706f6c]">No cover image yet.</p>
+                    )}
+                    <div className="flex flex-wrap items-end gap-3">
+                        <Form
+                            action={`/admin/posts/${post.id}/cover`}
+                            method="post"
+                            resetOnSuccess
+                            options={{ preserveScroll: true }}
+                            className="flex flex-wrap items-end gap-3"
+                        >
+                            {({ errors, processing }) => (
+                                <>
+                                    <label className="flex flex-col gap-1.5">
+                                        <span>JPEG, PNG or WebP, up to 10 MB</span>
+                                        <input type="file" name="cover" accept="image/jpeg,image/png,image/webp" />
+                                        {errors.cover && <span className="text-xs text-red-600">{errors.cover}</span>}
+                                    </label>
+                                    <Button type="submit" disabled={processing}>
+                                        Upload
+                                    </Button>
+                                </>
+                            )}
+                        </Form>
+                        {cover && (
+                            <Link
+                                href={`/admin/posts/${post.id}/cover`}
+                                method="delete"
+                                as="button"
+                                preserveScroll
+                                className="rounded-md px-4 py-2 hover:bg-black/5"
+                            >
+                                Remove
+                            </Link>
+                        )}
+                    </div>
+                </section>
 
                 <section className="flex flex-col gap-3 rounded-md border border-[#19140035] p-4 text-sm">
                     <h2 className="font-medium">Publication</h2>

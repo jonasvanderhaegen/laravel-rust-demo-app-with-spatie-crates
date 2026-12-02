@@ -1,11 +1,11 @@
 use laravel::auth::policy;
 use laravel::db::{Builder, Json};
-use laravel::model::{BelongsTo, Faker, Hooks, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, Hooks, IntoCreate, Model, create, factory, model};
 use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 use spatie_activitylog::{ActivityModel, LogOptions};
-use spatie_medialibrary::{HasMedia, MediaLibrary};
+use spatie_medialibrary::{Collection, Conversion, HasMedia, MediaLibrary, OutputFormat};
 use spatie_permission::PermissionRegistrar;
 use spatie_tags::HasTags;
 use spatie_translatable::HasTranslations;
@@ -56,6 +56,59 @@ impl HasTags for Post {
 }
 
 impl HasMedia for Post {}
+
+/// URLs of a post's cover image and its conversions.
+#[derive(Debug, Clone, Serialize)]
+pub struct Cover {
+    pub url: String,
+    pub thumb: String,
+    pub webp: String,
+}
+
+impl Post {
+    pub const COVER: &'static str = "cover";
+
+    /// Registers the cover collection and its conversions. The optimizer
+    /// binaries are opt-in, so conversions skip them unless `optimize` is set.
+    pub fn register_media(library: &mut MediaLibrary, optimize: bool) {
+        let kind = Self::META.morph;
+        let conversion = |conversion: Conversion| {
+            let conversion = conversion.perform_on_collections([Self::COVER]).non_queued();
+            if optimize {
+                conversion
+            } else {
+                conversion.non_optimized()
+            }
+        };
+
+        library
+            .register_collection(
+                kind,
+                Collection::new(Self::COVER).single_file().accepts_mime_types([
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                ]),
+            )
+            .register_conversion(kind, conversion(Conversion::new("thumb").width(320)))
+            .register_conversion(
+                kind,
+                conversion(Conversion::new("webp").width(1200).format(OutputFormat::Webp)),
+            );
+    }
+
+    pub async fn cover(&self, library: &MediaLibrary) -> laravel::Result<Option<Cover>> {
+        let Some(media) = library.get_first_media(&self.media_owner()?, Self::COVER).await? else {
+            return Ok(None);
+        };
+
+        Ok(Some(Cover {
+            url: library.get_url(&media, "").await?,
+            thumb: library.get_available_url(&media, &["thumb"]).await?,
+            webp: library.get_available_url(&media, &["webp"]).await?,
+        }))
+    }
+}
 
 impl ActivityModel for Post {
     fn get_activitylog_options(&self) -> LogOptions {

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use laravel::auth::Authenticated;
+use laravel::container::Inject;
 use laravel::db::{self, Json, col};
 use laravel::http::Request;
 use laravel::inertia::{self, Page, props};
@@ -10,6 +11,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use spatie_medialibrary::MediaLibrary;
 use spatie_query_builder::{AllowedFilter, QueryBuilder, QueryBuilderRequest};
 use spatie_tags::{HasTags, TagQuery, Tags};
 
@@ -238,7 +240,11 @@ pub async fn store(
     Ok(Redirect::to(format!("/admin/posts/{}/edit", post.id)).with("status", "Post created."))
 }
 
-pub async fn edit(Authenticated(user): Authenticated<User>, post: Post) -> laravel::Result<Page> {
+pub async fn edit(
+    Authenticated(user): Authenticated<User>,
+    post: Post,
+    library: Inject<MediaLibrary>,
+) -> laravel::Result<Page> {
     let abilities = PostAbilities::of(&user).await?;
     if !abilities.can_update(&post) {
         return Err(laravel::abort(403));
@@ -267,6 +273,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, post: Post) -> larav
             locales => locales::SUPPORTED,
             can_publish => abilities.can_publish(),
             can_delete => abilities.can_delete(&post),
+            cover => post.cover(&library).await?,
         },
     ))
 }

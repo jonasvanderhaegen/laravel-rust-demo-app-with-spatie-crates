@@ -1,8 +1,11 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
+use spatie_medialibrary::MediaLibrary;
 use spatie_permission::Role;
 use spatie_suspicious_login::DeviceCookie;
 use spatie_suspicious_login::drivers::Geolocation;
+
+use crate::config::media::Media;
 
 use crate::http::middleware::{ActivityCauser, HandleInertiaRequests, example_middleware};
 use crate::models::{Post, User};
@@ -33,6 +36,11 @@ pub fn configure() -> ApplicationBuilder {
             let translatable = config.section_mut::<spatie_translatable::Translatable>();
             translatable.locales = locales::SUPPORTED.map(String::from).to_vec();
             translatable.fallback_locale = Some(locales::DEFAULT.to_owned());
+        })
+        .with_services(|services| {
+            let mut library = MediaLibrary::from_config(services.config());
+            Post::register_media(&mut library, services.config().section::<Media>().optimize_images);
+            services.instance(library);
         })
         .with_events(|events, _| {
             spatie_activitylog::observe::<User>(events);

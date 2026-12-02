@@ -41,6 +41,8 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/posts/{post}", admin::posts::destroy);
         route.put("/admin/posts/{post}/publication", admin::post_publication::update);
         route.delete("/admin/posts/{post}/publication", admin::post_publication::destroy);
+        route.post("/admin/posts/{post}/cover", admin::post_covers::store);
+        route.delete("/admin/posts/{post}/cover", admin::post_covers::destroy);
     });
 
     route.fallback(async || laravel::abort(404));
