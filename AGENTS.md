@@ -25,6 +25,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Add or update npm packages with npm 11.10 or newer (`npm install -g npm@11`); npm 10 refuses to install here. `.npmrc` holds back every release younger than 7 days (`min-release-age`), so a version published this week fails with `ETARGET` until it is a week old. Do not lower it to get a fresh release in.
 - Git hooks (lefthook, installed by `npm install`): a commit applies `cargo clippy --fix`, `vp lint --fix`, rustfmt and `vp fmt` to the staged files and restages them; a push runs `scripts/clippy.sh`, `cargo fmt --check`, `npm run types:check` and `npm run check`. Never bypass them with `--no-verify` to get a failing check through; fix what they report.
 
 ## Conventions
