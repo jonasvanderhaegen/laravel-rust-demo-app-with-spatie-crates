@@ -131,8 +131,10 @@ struct PostDetails {
 }
 
 pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Page> {
-    user.authorize(PostPolicy::create, ()).await?;
     let abilities = PostAbilities::of(&user).await?;
+    if !abilities.can_create() {
+        return Err(laravel::abort(403));
+    }
 
     let mut query = Post::query().with(Post::user);
     if !abilities.can_see_every_post() {
@@ -142,17 +144,28 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     let tags = Tags::new(locales::DEFAULT)?;
     let posts = QueryBuilder::new(query, QueryBuilderRequest::from_request(&request).map_err(bad_request)?)
         .allowed_filters([
-            AllowedFilter::callback("search", |query, value| Ok(query.filter(title_matches(text(value))))),
-            AllowedFilter::callback("status", |query, value| {
+            AllowedFilter::callback("search", |query, value| {
                 Ok(match text(value) {
-                    "draft" => query.filter(Post::published_at.is_null()),
-                    "scheduled" => query.filter(Post::published_at.is_future()),
-                    "published" => query.filter(Post::published_at.is_past()),
+                    Some(search) => query.filter(title_matches(&search)),
+                    None => query,
+                })
+            })
+            .delimiter(""),
+            AllowedFilter::callback("status", |query, value| {
+                Ok(match text(value).as_deref() {
+                    Some("draft") => query.filter(Post::published_at.is_null()),
+                    Some("scheduled") => query.filter(Post::published_at.is_future()),
+                    Some("published") => query.filter(Post::published_at.is_past()),
                     _ => query,
                 })
             }),
             AllowedFilter::callback("tag", move |query, value| {
-                Ok(query.with_any_tag_names(&tags, &texts(value), None))
+                let names = texts(value);
+                if names.is_empty() {
+                    return Ok(query);
+                }
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                Ok(query.with_any_tag_names(&tags, &names, None))
             }),
         ])
         .allowed_sorts(["updated_at", "published_at", "slug", "id"])
@@ -162,6 +175,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
         .order_by(Post::id.desc())
         .paginate(20)
         .await?
+        .with_query_string()
         .map(|post| PostRow {
             can_update: abilities.can_update(&post),
             can_delete: abilities.can_delete(&post),
@@ -225,8 +239,10 @@ pub async fn store(
 }
 
 pub async fn edit(Authenticated(user): Authenticated<User>, post: Post) -> laravel::Result<Page> {
-    user.authorize(PostPolicy::update, &post).await?;
     let abilities = PostAbilities::of(&user).await?;
+    if !abilities.can_update(&post) {
+        return Err(laravel::abort(403));
+    }
     let tags = post.taggable().tags().get().await?;
 
     let details = PostDetails {
@@ -330,15 +346,23 @@ fn title_matches(search: &str) -> db::Condition {
     )
 }
 
-fn text(value: &Value) -> &str {
-    value.as_str().unwrap_or_default()
+/// A filter value as trimmed text, or `None` when blank. The query builder
+/// turns `true` and `false` into booleans, so those are read back as text.
+fn text(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(text) => text.trim().to_owned(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(number) => number.to_string(),
+        _ => return None,
+    };
+    (!text.is_empty()).then_some(text)
 }
 
 /// A filter value as a list: `filter[tag]=a,b` arrives as an array.
-fn texts(value: &Value) -> Vec<&str> {
+fn texts(value: &Value) -> Vec<String> {
     match value {
-        Value::Array(values) => values.iter().filter_map(Value::as_str).collect(),
-        value => vec![text(value)],
+        Value::Array(values) => values.iter().filter_map(text).collect(),
+        value => text(value).into_iter().collect(),
     }
 }
 

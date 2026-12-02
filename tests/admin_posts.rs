@@ -350,3 +350,137 @@ async fn only_editors_publish_and_unpublish(app: Application) -> laravel::Result
 
     Ok(())
 }
+
+#[laravel::test]
+async fn blank_filters_are_ignored_and_searches_keep_commas(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+    let rust = create!(Post::factory() { title: Json(json!({ "en": "Rust in production" })) }).await?;
+    let greeting = create!(Post::factory() { title: Json(json!({ "en": "Hello, world" })) }).await?;
+
+    assert_eq!(
+        listed_ids(
+            &app,
+            &editor,
+            "filter%5Bsearch%5D=rust&filter%5Bstatus%5D=&filter%5Btag%5D="
+        )
+        .await,
+        [rust.id]
+    );
+    assert_eq!(
+        listed_ids(&app, &editor, "filter%5Bsearch%5D=hello%2C%20world").await,
+        [greeting.id]
+    );
+    assert_eq!(listed_ids(&app, &editor, "filter%5Btag%5D=%2C").await.len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn filters_never_widen_an_authors_scope(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let author = user_with_role(access::AUTHOR).await?;
+    let theirs =
+        create!(Post::factory() { title: Json(json!({ "en": "Secret plans", "nl": "Geheime plannen" })) }).await?;
+    theirs
+        .taggable()
+        .sync_names(&Tags::new(locales::DEFAULT)?, &["Plans"], None)
+        .await?;
+
+    for query in [
+        "filter%5Bsearch%5D=secret",
+        "filter%5Bsearch%5D=geheime",
+        "filter%5Btag%5D=plans",
+        "filter%5Bstatus%5D=draft",
+    ] {
+        assert_eq!(listed_ids(&app, &author, query).await, Vec::<i64>::new(), "{query}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn pagination_links_keep_the_filters(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+    Post::factory().count(21).create().await?;
+
+    app.get("/admin/posts?filter%5Bstatus%5D=draft&sort=slug")
+        .acting_as(&editor)
+        .await
+        .assert_inertia()
+        .equals("posts.total", 21)
+        .has_count("posts.data", 20)
+        .satisfies::<Vec<Value>>("posts.links", |links| {
+            let urls: Vec<&str> = links.iter().filter_map(|link| link["url"].as_str()).collect();
+            !urls.is_empty()
+                && urls.iter().all(|url| {
+                    (url.contains("filter%5Bstatus%5D=draft") || url.contains("filter[status]=draft"))
+                        && url.contains("sort=slug")
+                })
+        });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn authors_cannot_unpublish(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let author = user_with_role(access::AUTHOR).await?;
+    let post = create!(Post::factory().published() { user: &author }).await?;
+
+    app.delete(format!("/admin/posts/{}/publication", post.id))
+        .acting_as(&author)
+        .await
+        .assert_status(403);
+
+    assert_eq!(
+        Post::find(post.id).await?.expect("post").published_at,
+        post.published_at
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn republishing_a_live_post_keeps_its_date(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+    let post = Post::factory().published().create().await?;
+
+    app.travel(3.days());
+    app.put(format!("/admin/posts/{}/publication", post.id))
+        .acting_as(&editor)
+        .json(json!({}))
+        .await
+        .assert_redirect();
+
+    assert_eq!(
+        Post::find(post.id).await?.expect("post").published_at,
+        post.published_at
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_post_is_logged_with_who_did_it(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+    let post = Post::factory().create().await?;
+
+    app.delete(format!("/admin/posts/{}", post.id))
+        .acting_as(&editor)
+        .await
+        .assert_redirect_to("/admin/posts");
+
+    let deletions = Activity::query()
+        .filter(Activity::log_name.eq("posts"))
+        .filter(Activity::event.eq("deleted"))
+        .get()
+        .await?;
+    assert_eq!(deletions.len(), 1);
+    assert_eq!(deletions[0].causer(), Some(ModelRef::of(&editor)));
+
+    Ok(())
+}

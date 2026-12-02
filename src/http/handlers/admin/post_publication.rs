@@ -6,16 +6,20 @@ use crate::models::{Post, PostPolicy};
 #[laravel::input]
 #[validate(authorize(PostPolicy::publish))]
 pub struct Publication {
-    /// When to publish; now when absent or already passed.
+    /// When to publish. Absent or already passed means now, or the original
+    /// date for a post that is already live, so republishing keeps it.
     #[serde(default)]
     pub publish_at: Option<Timestamp>,
 }
 
 pub async fn update(mut post: Post, Valid(form): Valid<Publication>) -> laravel::Result<Redirect> {
     let now = laravel::now().timestamp();
-    let publish_at = form.publish_at.filter(|at| *at > now).unwrap_or(now);
+    let live_since = post.published_at.filter(|at| *at <= now);
+    let publish_at = form.publish_at.filter(|at| *at > now).or(live_since).unwrap_or(now);
 
-    post.update().published_at(publish_at).await?;
+    if post.published_at != Some(publish_at) {
+        post.update().published_at(publish_at).await?;
+    }
 
     let status = if publish_at > now {
         "Post scheduled."

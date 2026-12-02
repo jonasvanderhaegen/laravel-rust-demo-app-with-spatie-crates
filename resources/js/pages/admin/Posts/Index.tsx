@@ -1,4 +1,5 @@
-import { Form, Link } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
+import type { FormEvent } from 'react';
 
 import Button from '../../../components/Button';
 import Pagination from '../../../components/Pagination';
@@ -22,28 +23,55 @@ interface Props {
     can_create: boolean;
 }
 
-function currentFilter(name: string): string {
-    return new URLSearchParams(window.location.search).get(`filter[${name}]`) ?? '';
+type Filters = Record<string, string>;
+
+function filtersFrom(url: string): Filters {
+    const params = new URLSearchParams(url.split('?')[1] ?? '');
+    const filters: Filters = {};
+    params.forEach((value, key) => {
+        const name = /^filter\[(\w+)\]$/.exec(key)?.[1];
+        if (name) filters[name] = value;
+    });
+    return filters;
+}
+
+// A GET <Form> merges its fields into the URL before `transform` runs, so the
+// filters are submitted by hand to leave blank ones out of the query string.
+function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const filled = [...new FormData(event.currentTarget)].flatMap(([name, value]) =>
+        typeof value === 'string' && value.trim() !== '' ? [[name, value.trim()] as const] : [],
+    );
+    const sort = new URLSearchParams(window.location.search).get('sort');
+
+    router.get(
+        '/admin/posts',
+        {
+            ...(filled.length > 0 && {
+                filter: Object.fromEntries(filled),
+            }),
+            ...(sort && { sort }),
+        },
+        { preserveState: true },
+    );
 }
 
 export default function Index({ posts, can_create }: Props) {
+    const filters = filtersFrom(usePage().url);
+    const currentFilter = (name: string) => filters[name] ?? '';
+
     return (
         <AppLayout title="Posts">
             <div className="flex flex-wrap items-end justify-between gap-4">
-                <Form
-                    action="/admin/posts"
-                    method="get"
-                    transform={(data) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== ''))}
-                    className="flex flex-wrap items-end gap-3 text-sm"
-                >
+                <form onSubmit={applyFilters} className="flex flex-wrap items-end gap-3 text-sm">
                     <input
-                        name="filter[search]"
+                        name="search"
                         placeholder="Search titles"
                         defaultValue={currentFilter('search')}
                         className="rounded-md border border-[#19140035] px-3 py-2"
                     />
                     <select
-                        name="filter[status]"
+                        name="status"
                         defaultValue={currentFilter('status')}
                         className="rounded-md border border-[#19140035] px-3 py-2"
                     >
@@ -53,13 +81,13 @@ export default function Index({ posts, can_create }: Props) {
                         <option value="published">Published</option>
                     </select>
                     <input
-                        name="filter[tag]"
+                        name="tag"
                         placeholder="Tag"
                         defaultValue={currentFilter('tag')}
                         className="rounded-md border border-[#19140035] px-3 py-2"
                     />
                     <Button type="submit">Filter</Button>
-                </Form>
+                </form>
                 {can_create && (
                     <Link href="/admin/posts/create" className="text-sm font-medium underline">
                         New post
