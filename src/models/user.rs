@@ -3,6 +3,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use spatie_activitylog::{ActivityModel, LogOptions};
+use spatie_suspicious_login::LoginUser;
 
 #[model]
 #[derive(Authenticatable)]
@@ -26,6 +27,12 @@ impl ActivityModel for User {
             .log_only_dirty()
             .dont_log_empty_changes()
             .use_log_name("users")
+    }
+}
+
+impl LoginUser for User {
+    fn suspicious_login_email(&self) -> Option<&str> {
+        Some(&self.email)
     }
 }
 
