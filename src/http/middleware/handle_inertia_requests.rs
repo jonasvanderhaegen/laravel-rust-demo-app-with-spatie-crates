@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use spatie_permission::PermissionRegistrar;
 
+use crate::actions::avatars;
 use crate::models::User;
 
 pub struct HandleInertiaRequests;
@@ -12,6 +13,7 @@ struct AuthUser {
     id: i64,
     name: String,
     email: String,
+    avatar: Option<String>,
     permissions: Vec<String>,
 }
 
@@ -49,6 +51,7 @@ async fn auth_user(user: User) -> laravel::Result<AuthUser> {
         .collect();
 
     Ok(AuthUser {
+        avatar: avatars::url(&user).await?,
         id: user.id,
         name: user.name,
         email: user.email,

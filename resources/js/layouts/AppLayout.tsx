@@ -43,7 +43,13 @@ export default function AppLayout({ title, children }: Props) {
                         )}
                         <div className="ml-auto flex items-center gap-4">
                             {auth.user && (
-                                <Link href="/settings/profile" className="text-[#706f6c] hover:text-[#1b1b18]">
+                                <Link
+                                    href="/settings/profile"
+                                    className="flex items-center gap-2 text-[#706f6c] hover:text-[#1b1b18]"
+                                >
+                                    {auth.user.avatar && (
+                                        <img src={auth.user.avatar} alt="" className="size-6 rounded-full" />
+                                    )}
                                     {auth.user.name}
                                 </Link>
                             )}

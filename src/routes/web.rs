@@ -1,7 +1,7 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, blog, dashboard, password, profile, registrations, sessions, welcome};
+use crate::http::handlers::{admin, avatar, blog, dashboard, password, profile, registrations, sessions, welcome};
 use crate::http::middleware::permission;
 use crate::support::access;
 
@@ -23,6 +23,8 @@ pub fn routes(route: &mut Router) {
 
         route.get("/settings/profile", profile::edit);
         route.put("/settings/profile", profile::update);
+        route.post("/settings/avatar", avatar::store);
+        route.delete("/settings/avatar", avatar::destroy);
         route.get("/settings/password", password::edit);
         route.put("/settings/password", password::update);
 

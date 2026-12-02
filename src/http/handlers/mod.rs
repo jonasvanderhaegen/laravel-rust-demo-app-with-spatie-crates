@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod api;
+pub mod avatar;
 pub mod blog;
 pub mod dashboard;
 pub mod password;
