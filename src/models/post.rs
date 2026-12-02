@@ -1,5 +1,5 @@
 use laravel::auth::policy;
-use laravel::db::{Builder, Json};
+use laravel::db::{self, Builder, Condition, Json, col};
 use laravel::model::{BelongsTo, Faker, Hooks, IntoCreate, Model, create, factory, model};
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -159,9 +159,15 @@ pub enum PostStatus {
 }
 
 impl Post {
-    /// Posts readers may see: published at a moment that has passed.
+    /// Posts readers may see.
     pub fn published() -> Builder<Post> {
-        Post::query().filter(Post::published_at.is_past())
+        Post::query().filter(Self::live())
+    }
+
+    /// Published at a moment that is not in the future, matching [`Post::status`].
+    /// Drafts have no date, so the comparison leaves them out.
+    pub fn live() -> Condition {
+        !Post::published_at.is_future()
     }
 
     pub fn status(&self) -> PostStatus {
@@ -179,6 +185,33 @@ impl Post {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned()
+    }
+
+    pub fn is_published(&self) -> bool {
+        self.status() == PostStatus::Published
+    }
+
+    /// Tag names in the default locale, which is where every tag is named.
+    pub async fn tag_names(&self) -> laravel::Result<Vec<String>> {
+        let tags = self.taggable().tags().get().await?;
+
+        Ok(tags
+            .iter()
+            .filter_map(|tag| tag.name.0.get(locales::DEFAULT).and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Matches titles containing `search` in any supported locale, ignoring case.
+    /// `%` and `_` in the search match themselves.
+    pub fn title_contains(search: &str) -> Condition {
+        let escaped = search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+
+        db::any(
+            locales::SUPPORTED
+                .iter()
+                .map(|locale| col(format!("title->{locale}")).like(format!("%{escaped}%"))),
+        )
     }
 }
 

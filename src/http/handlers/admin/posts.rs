@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use laravel::auth::Authenticated;
 use laravel::container::Inject;
-use laravel::db::{self, Json, col};
+use laravel::db::{self, Json};
 use laravel::http::Request;
 use laravel::inertia::{self, Page, props};
 use laravel::model::create;
@@ -16,6 +16,7 @@ use spatie_query_builder::{AllowedFilter, QueryBuilder, QueryBuilderRequest};
 use spatie_tags::{HasTags, TagQuery, Tags};
 
 use crate::models::{Post, PostAbilities, PostPolicy, PostStatus, User};
+use crate::support::filters::{bad_request, text, texts};
 use crate::support::locales;
 
 const MAX_TAGS: usize = 10;
@@ -148,7 +149,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
         .allowed_filters([
             AllowedFilter::callback("search", |query, value| {
                 Ok(match text(value) {
-                    Some(search) => query.filter(title_matches(&search)),
+                    Some(search) => query.filter(Post::title_contains(&search)),
                     None => query,
                 })
             })
@@ -157,7 +158,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
                 Ok(match text(value).as_deref() {
                     Some("draft") => query.filter(Post::published_at.is_null()),
                     Some("scheduled") => query.filter(Post::published_at.is_future()),
-                    Some("published") => query.filter(Post::published_at.is_past()),
+                    Some("published") => query.filter(Post::live()),
                     _ => query,
                 })
             }),
@@ -249,7 +250,6 @@ pub async fn edit(
     if !abilities.can_update(&post) {
         return Err(laravel::abort(403));
     }
-    let tags = post.taggable().tags().get().await?;
 
     let details = PostDetails {
         id: post.id,
@@ -257,11 +257,7 @@ pub async fn edit(
         title: post.title.0.clone(),
         excerpt: post.excerpt.0.clone(),
         body: post.body.0.clone(),
-        tags: tags
-            .iter()
-            .filter_map(|tag| tag.name.0.get(locales::DEFAULT).and_then(Value::as_str))
-            .collect::<Vec<_>>()
-            .join(", "),
+        tags: post.tag_names().await?.join(", "),
         status: post.status(),
         published_at: post.published_at,
     };
@@ -341,38 +337,4 @@ fn tag_names(list: &str) -> Vec<String> {
         }
     }
     names
-}
-
-fn title_matches(search: &str) -> db::Condition {
-    let escaped = search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-
-    db::any(
-        locales::SUPPORTED
-            .iter()
-            .map(|locale| col(format!("title->{locale}")).like(format!("%{escaped}%"))),
-    )
-}
-
-/// A filter value as trimmed text, or `None` when blank. The query builder
-/// turns `true` and `false` into booleans, so those are read back as text.
-fn text(value: &Value) -> Option<String> {
-    let text = match value {
-        Value::String(text) => text.trim().to_owned(),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(number) => number.to_string(),
-        _ => return None,
-    };
-    (!text.is_empty()).then_some(text)
-}
-
-/// A filter value as a list: `filter[tag]=a,b` arrives as an array.
-fn texts(value: &Value) -> Vec<String> {
-    match value {
-        Value::Array(values) => values.iter().filter_map(text).collect(),
-        value => text(value).into_iter().collect(),
-    }
-}
-
-fn bad_request(error: spatie_query_builder::Error) -> laravel::Error {
-    laravel::Error::new(400, error)
 }

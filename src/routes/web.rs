@@ -1,12 +1,14 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, dashboard, password, profile, registrations, sessions, welcome};
+use crate::http::handlers::{admin, blog, dashboard, password, profile, registrations, sessions, welcome};
 use crate::http::middleware::permission;
 use crate::support::access;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
+    route.get("/blog", blog::index);
+    route.get("/blog/{post:slug}", blog::show);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
