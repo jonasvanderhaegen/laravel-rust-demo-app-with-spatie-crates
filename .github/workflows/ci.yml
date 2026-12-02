@@ -135,6 +135,15 @@ jobs:
             - name: Validate the git hook config
               run: npx lefthook validate
 
+            # Every installed package must carry a valid npm registry signature, and provenance
+            # attestations, where a package has them, must verify.
+            - name: Verify package signatures
+              run: npm audit signatures
+
+            # Fails on a high or critical advisory, the npm side of the cargo-audit job.
+            - name: Audit dependencies
+              run: npm audit --audit-level=high
+
             - name: Typecheck
               run: npm run types:check
 
