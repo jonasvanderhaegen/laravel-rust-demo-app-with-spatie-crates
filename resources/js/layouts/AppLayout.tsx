@@ -23,6 +23,11 @@ export default function AppLayout({ title, children }: Props) {
                         <Link href="/dashboard" className="text-[#706f6c] hover:text-[#1b1b18]">
                             Dashboard
                         </Link>
+                        {auth.user?.permissions.includes('manage users') && (
+                            <Link href="/admin/users" className="text-[#706f6c] hover:text-[#1b1b18]">
+                                Users
+                            </Link>
+                        )}
                         <div className="ml-auto flex items-center gap-4">
                             {auth.user && <span className="text-[#706f6c]">{auth.user.name}</span>}
                             <Link

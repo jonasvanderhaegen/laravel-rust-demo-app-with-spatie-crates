@@ -1,5 +1,6 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
+use spatie_permission::Role;
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
@@ -9,6 +10,9 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_schema(laravel::db::schema!("database/schema"))
+        .with_providers(|providers| {
+            providers.add(spatie_permission::service_provider::<User, Role>());
+        })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })

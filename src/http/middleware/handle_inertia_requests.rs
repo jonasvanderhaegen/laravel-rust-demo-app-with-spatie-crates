@@ -1,6 +1,7 @@
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde::Serialize;
+use spatie_permission::PermissionRegistrar;
 
 use crate::models::User;
 
@@ -11,15 +12,15 @@ struct AuthUser {
     id: i64,
     name: String,
     email: String,
+    permissions: Vec<String>,
 }
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let user = request.user::<User>().await?.map(|user| AuthUser {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-        });
+        let user = match request.user::<User>().await? {
+            Some(user) => Some(auth_user(user).await?),
+            None => None,
+        };
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
@@ -35,4 +36,22 @@ impl inertia::Middleware for HandleInertiaRequests {
     fn configure(&self, config: inertia::Config) -> inertia::Config {
         config.encrypt_history(true)
     }
+}
+
+async fn auth_user(user: User) -> laravel::Result<AuthUser> {
+    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+    let permissions = registrar
+        .for_model(&user)?
+        .get_all_permissions()
+        .await?
+        .into_iter()
+        .map(|permission| permission.name)
+        .collect();
+
+    Ok(AuthUser {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        permissions,
+    })
 }
