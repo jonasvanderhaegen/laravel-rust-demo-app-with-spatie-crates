@@ -304,6 +304,9 @@ async fn deleting_a_post_removes_its_tag_links(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn only_editors_publish_and_unpublish(app: Application) -> laravel::Result<()> {
+    // Postgres stores microseconds, but Linux clocks report nanoseconds, so a publish time
+    // taken from a running clock would not compare equal after the round trip.
+    app.freeze_second();
     app.seed(seeders::roles).await;
     let author = user_with_role(access::AUTHOR).await?;
     let editor = user_with_role(access::EDITOR).await?;
