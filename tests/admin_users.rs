@@ -47,8 +47,14 @@ async fn admins_see_every_user_with_their_roles(app: Application) -> laravel::Re
         .assert_ok()
         .assert_inertia()
         .component("admin/Users/Index")
-        .has("roles")
+        .equals("roles", json!([access::ADMIN, access::AUTHOR, access::EDITOR]))
         .equals("users.total", 2)
+        .has_count("users.data", 2)
+        .has("users.links")
+        .satisfies::<Vec<serde_json::Value>>("users.data", |rows| {
+            rows.iter()
+                .any(|row| row["id"] == editor.id && row["roles"] == json!([access::EDITOR]))
+        })
         .equals("auth.user.permissions", json!(access::PERMISSIONS));
 
     assert_eq!(roles_of(&editor).await?, [access::EDITOR]);

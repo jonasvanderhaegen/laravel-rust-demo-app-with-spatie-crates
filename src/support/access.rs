@@ -34,7 +34,3 @@ pub const ROLES: [(&str, &[&str]); 3] = [
     ),
     (AUTHOR, &[CREATE_POSTS]),
 ];
-
-pub fn is_role(name: &str) -> bool {
-    ROLES.iter().any(|(role, _)| *role == name)
-}

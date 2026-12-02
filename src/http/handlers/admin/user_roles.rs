@@ -1,7 +1,7 @@
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use laravel::validation::invalid;
-use spatie_permission::PermissionRegistrar;
+use spatie_permission::{PermissionRegistrar, Role};
 
 use crate::models::User;
 use crate::support::access;
@@ -18,7 +18,13 @@ pub async fn update(
     user: User,
     Valid(form): Valid<RoleAssignment>,
 ) -> laravel::Result<Redirect> {
-    if let Some(role) = form.roles.iter().find(|role| !access::is_role(role)) {
+    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
+    let known: Vec<String> = Role::query()
+        .filter(Role::guard_name.eq(registrar.config().default_guard.clone()))
+        .pluck(Role::name)
+        .await?;
+
+    if let Some(role) = form.roles.iter().find(|role| !known.contains(role)) {
         invalid!(roles => format!("The role \"{role}\" does not exist."));
     }
 
@@ -26,7 +32,6 @@ pub async fn update(
         invalid!(roles => "You cannot remove your own admin role.");
     }
 
-    let registrar = laravel::resolve::<PermissionRegistrar>().await?;
     registrar
         .for_model(&user)?
         .sync_roles(form.roles.iter().map(String::as_str))
