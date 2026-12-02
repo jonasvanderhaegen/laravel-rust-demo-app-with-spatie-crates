@@ -19,6 +19,10 @@ pub async fn logged_out(user: &User) -> laravel::Result<()> {
     record(AUTH_LOG, "logout", "Logged out", user, user, []).await
 }
 
+pub async fn password_changed(user: &User) -> laravel::Result<()> {
+    record(AUTH_LOG, "password_changed", "Changed their password", user, user, []).await
+}
+
 pub async fn suspicious_login(user: &User, attempt: &LoginAttempt) -> laravel::Result<()> {
     let reasons: Vec<&str> = attempt.reasons.iter().map(|reason| reason.check.as_str()).collect();
     let properties = [

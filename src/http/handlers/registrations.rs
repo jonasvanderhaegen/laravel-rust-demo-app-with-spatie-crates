@@ -1,10 +1,13 @@
 use laravel::auth::Auth;
+use laravel::container::Inject;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{ValidRequest, invalid};
+use spatie_suspicious_login::SuspiciousLogin;
 
+use crate::actions::audit;
 use crate::http::handlers::dashboard;
 use crate::models::User;
 
@@ -23,7 +26,11 @@ pub async fn create() -> Page {
     inertia::render("auth/Register", props! {})
 }
 
-pub async fn store(auth: Auth<User>, Valid(form): Valid<Registration>) -> laravel::Result<Redirect> {
+pub async fn store(
+    auth: Auth<User>,
+    monitor: Inject<SuspiciousLogin>,
+    form: ValidRequest<Registration>,
+) -> laravel::Result<Redirect> {
     let email = form.email.to_lowercase();
 
     if User::first_where(User::email.eq(&email)).await?.is_some() {
@@ -37,7 +44,8 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<Registration>) -> larave
     })
     .await?;
 
-    auth.login(&user).await?;
+    monitor.login(&auth, form.request(), &user, false).await?;
+    audit::logged_in(&user, form.request().ip()).await?;
 
     Ok(redirect!(dashboard::show))
 }

@@ -31,13 +31,17 @@ pub async fn index() -> laravel::Result<Page> {
         .filter(|causer| causer.kind == "user")
         .filter_map(|causer| causer.id.parse().ok())
         .collect();
-    let names: HashMap<String, String> = User::query()
-        .filter(User::id.is_in(causer_ids))
-        .get()
-        .await?
-        .into_iter()
-        .map(|user| (user.id.to_string(), user.name))
-        .collect();
+    let names: HashMap<String, String> = if causer_ids.is_empty() {
+        HashMap::new()
+    } else {
+        User::query()
+            .filter(User::id.is_in(causer_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|user| (user.id.to_string(), user.name))
+            .collect()
+    };
 
     let activities = activities.map(|activity| ActivityRow {
         causer: activity.causer().map(|causer| {

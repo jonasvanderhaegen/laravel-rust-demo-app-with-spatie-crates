@@ -7,6 +7,7 @@ use app::support::access;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use spatie_activitylog::{Activity, ModelRef};
+use spatie_suspicious_login::AttemptRecord;
 use support::user_with_role;
 
 async fn activities(event: &str) -> laravel::Result<Vec<Activity>> {
@@ -149,6 +150,50 @@ async fn credentials_never_reach_the_activity_log(app: Application) -> laravel::
     assert!(!logged.contains("password"), "{logged}");
     assert!(!logged.contains("remember_token"), "{logged}");
     assert!(activities("updated").await?.is_empty());
+
+    let password_changes = activities("password_changed").await?;
+    assert_eq!(password_changes.len(), 1);
+    assert_eq!(password_changes[0].causer(), Some(ModelRef::of(&user)));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn registering_records_the_first_login(app: Application) -> laravel::Result<()> {
+    app.post("/register")
+        .form([
+            ("name", "Jane"),
+            ("email", "jane@example.com"),
+            ("password", "a-secret-phrase"),
+            ("password_confirmation", "a-secret-phrase"),
+        ])
+        .await
+        .assert_redirect_to("/dashboard");
+    let user = User::first_where(User::email.eq("jane@example.com"))
+        .await?
+        .expect("the user registered");
+
+    let logins = activities("login").await?;
+    assert_eq!(logins.len(), 1);
+    assert_eq!(logins[0].causer(), Some(ModelRef::of(&user)));
+    assert_eq!(AttemptRecord::query().get().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_activity_page_handles_entries_without_a_causer(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+
+    app.get("/admin/activity")
+        .acting_as(&editor)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("activities.data", 1)
+        .equals("activities.data.0.event", "created")
+        .equals("activities.data.0.causer", serde_json::Value::Null);
 
     Ok(())
 }
