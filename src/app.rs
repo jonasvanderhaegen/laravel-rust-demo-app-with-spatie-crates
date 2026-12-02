@@ -5,8 +5,9 @@ use spatie_suspicious_login::DeviceCookie;
 use spatie_suspicious_login::drivers::Geolocation;
 
 use crate::http::middleware::{ActivityCauser, HandleInertiaRequests, example_middleware};
-use crate::models::User;
+use crate::models::{Post, User};
 use crate::routes;
+use crate::support::locales;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -16,6 +17,11 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(spatie_permission::service_provider::<User, Role>());
             providers.add(spatie_activitylog::service_provider());
             providers.add(spatie_suspicious_login::service_provider());
+            providers.add(spatie_translatable::service_provider());
+            providers.add(spatie_tags::service_provider());
+            providers.add(spatie_markdown::service_provider());
+            providers.add(spatie_medialibrary::service_provider());
+            providers.add(spatie_query_builder::service_provider());
         })
         .with_config(|config, env| {
             // The package defaults to ipinfo.io lookups; only send login IPs out when asked to.
@@ -23,9 +29,15 @@ pub fn configure() -> ApplicationBuilder {
             if geolocation.is_none_or(|driver| driver.is_empty()) {
                 config.section_mut::<spatie_suspicious_login::Config>().geolocation = Geolocation::disabled();
             }
+
+            let translatable = config.section_mut::<spatie_translatable::Translatable>();
+            translatable.locales = locales::SUPPORTED.map(String::from).to_vec();
+            translatable.fallback_locale = Some(locales::DEFAULT.to_owned());
         })
         .with_events(|events, _| {
             spatie_activitylog::observe::<User>(events);
+            spatie_activitylog::observe::<Post>(events);
+            spatie_tags::listen::<Post>(events);
         })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
