@@ -57,6 +57,38 @@ jobs:
             - name: Test
               run: cargo test --no-fail-fast
 
+    deny:
+        name: cargo-deny
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            # cargo-deny reads the dependency graph through cargo metadata.
+            - name: Install Rust
+              run: rustup toolchain install
+
+            - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+              with:
+                  tool: cargo-deny
+
+            - name: Check advisories, licenses, bans and sources
+              run: cargo deny --locked check
+
+    audit:
+        name: cargo-audit
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+              with:
+                  tool: cargo-audit
+
+            - name: Check Cargo.lock for known vulnerabilities
+              run: cargo audit
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
