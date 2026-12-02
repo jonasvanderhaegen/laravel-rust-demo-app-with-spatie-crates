@@ -1,0 +1,56 @@
+# Git hooks. `npm install` installs them: the lefthook package runs `lefthook install` after install.
+#
+# What replaces the usual Laravel tools:
+#   Pint     rustfmt for Rust; `vp fmt` for TypeScript, CSS, JSON, YAML and TOML    pre-commit, fixes
+#   Rector   `cargo clippy --fix` and `vp lint --fix`                                pre-commit, fixes
+#   PHPStan  clippy with warnings denied, tsc and `vp check`, over the whole project  pre-push, blocks
+#
+# Skip every hook once with `git commit --no-verify` (or LEFTHOOK=0), or one job with
+# LEFTHOOK_EXCLUDE=clippy-fix. CI runs the same checks, so skipped work still has to pass there.
+
+pre-commit:
+    # One job at a time: the fixers rewrite files, and the formatters run last so a commit
+    # never carries an unformatted fix.
+    piped: true
+    jobs:
+        # Applies clippy's machine-applicable suggestions only. Lints it cannot fix are left
+        # for the pre-push clippy job, which fails on them.
+        - name: clippy-fix
+          glob: '*.rs'
+          run: cargo clippy --fix --allow-dirty --allow-staged --quiet
+          stage_fixed: true
+          skip: [merge, rebase]
+
+        - name: lint-fix
+          glob: '*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'
+          run: npx vp lint --fix {staged_files}
+          stage_fixed: true
+          skip: [merge, rebase]
+
+        # Same edition as Cargo.toml. rustfmt reads rustfmt.toml for everything else.
+        - name: rustfmt
+          glob: '*.rs'
+          run: rustfmt --edition 2024 {staged_files}
+          stage_fixed: true
+          skip: [merge, rebase]
+
+        # vp fmt picks the file types it formats and skips the rest, including Rust.
+        - name: fmt
+          run: npx vp fmt --no-error-on-unmatched-pattern {staged_files}
+          stage_fixed: true
+          skip: [merge, rebase]
+
+pre-push:
+    parallel: true
+    jobs:
+        - name: clippy
+          run: scripts/clippy.sh
+
+        - name: rustfmt
+          run: cargo fmt --check
+
+        - name: types
+          run: npm run types:check
+
+        - name: check
+          run: npm run check

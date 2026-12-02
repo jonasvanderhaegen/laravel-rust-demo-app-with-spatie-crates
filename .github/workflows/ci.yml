@@ -52,14 +52,9 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              # Cargo only warns about unused dependencies, so fail on them here.
-              run: |
-                  set -o pipefail
-                  cargo clippy --all-targets -- -D warnings 2>&1 | tee "$RUNNER_TEMP/clippy.log"
-                  if grep -q 'unused dependency' "$RUNNER_TEMP/clippy.log"; then
-                      echo "::error::Cargo.toml lists dependencies the code does not use. Remove them, or add them with cargo add in the change that uses them."
-                      exit 1
-                  fi
+              # Clippy with warnings denied, plus a failure on unused dependencies (cargo only warns).
+              # The lefthook pre-push hook runs the same script.
+              run: scripts/clippy.sh
 
             - name: Test
               run: cargo test --no-fail-fast
@@ -136,6 +131,9 @@ jobs:
 
             - name: Install dependencies
               run: npm ci
+
+            - name: Validate the git hook config
+              run: npx lefthook validate
 
             - name: Typecheck
               run: npm run types:check
