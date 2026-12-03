@@ -1,5 +1,4 @@
-mod support;
-
+use crate::support::user_with_role;
 use app::actions::audit;
 use app::models::User;
 use app::seeders;
@@ -8,7 +7,6 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use spatie_activitylog::{Activity, ModelRef};
 use spatie_suspicious_login::AttemptRecord;
-use support::user_with_role;
 
 async fn activities(event: &str) -> laravel::Result<Vec<Activity>> {
     Activity::query()

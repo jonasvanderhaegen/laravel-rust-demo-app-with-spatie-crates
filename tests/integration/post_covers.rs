@@ -1,5 +1,4 @@
-mod support;
-
+use crate::support::user_with_role;
 use app::config::media::Media;
 use app::models::Post;
 use app::seeders;
@@ -10,7 +9,6 @@ use laravel::storage;
 use laravel::testing::prelude::*;
 use spatie_image::image::{ImageFormat, Rgb, RgbImage};
 use spatie_medialibrary::{HasMedia, MediaLibrary};
-use support::user_with_role;
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(Vec::new());
