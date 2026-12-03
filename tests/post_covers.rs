@@ -6,10 +6,11 @@ use app::seeders;
 use app::support::access;
 use laravel::http::client::Attachment;
 use laravel::model::create;
+use laravel::queue;
 use laravel::storage;
 use laravel::testing::prelude::*;
 use spatie_image::image::{ImageFormat, Rgb, RgbImage};
-use spatie_medialibrary::{HasMedia, MediaLibrary};
+use spatie_medialibrary::{HasMedia, MediaJob, MediaLibrary};
 use support::user_with_role;
 
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -22,6 +23,48 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 fn cover_url(post: &Post) -> String {
     format!("/admin/posts/{}/cover", post.id)
+}
+
+#[laravel::test]
+async fn guests_cannot_change_covers(app: Application) -> laravel::Result<()> {
+    storage::fake("public")?;
+    let post = Post::factory().create().await?;
+
+    app.post(cover_url(&post))
+        .attach("cover", Attachment::from_data(png(400, 300), "cover.png"))
+        .await
+        .assert_redirect_to("/login");
+    app.delete(cover_url(&post)).await.assert_redirect_to("/login");
+
+    app.assert_database_empty("media").await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn cover_conversions_run_on_the_queue(app: Application) -> laravel::Result<()> {
+    storage::fake("public")?;
+    let queue = queue::fake();
+    app.seed(seeders::roles).await;
+    let editor = user_with_role(access::EDITOR).await?;
+    let post = Post::factory().create().await?;
+
+    app.post(cover_url(&post))
+        .acting_as(&editor)
+        .attach("cover", Attachment::from_data(png(1600, 900), "cover.png"))
+        .await
+        .assert_redirect()
+        .assert_valid(&["cover"]);
+
+    queue.assert_pushed_times::<MediaJob>(2);
+    let library = laravel::resolve::<MediaLibrary>().await?;
+    let media = library
+        .get_first_media(&post.media_owner()?, Post::COVER)
+        .await?
+        .expect("cover stored");
+    assert!(!media.has_generated_conversion("thumb"));
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -111,8 +154,8 @@ async fn authors_cannot_change_another_authors_cover(app: Application) -> larave
         .acting_as(&author)
         .attach("cover", Attachment::from_data(png(400, 300), "cover.png"))
         .await
-        .assert_status(403);
-    app.delete(cover_url(&post)).acting_as(&author).await.assert_status(403);
+        .assert_status(404);
+    app.delete(cover_url(&post)).acting_as(&author).await.assert_status(404);
 
     app.assert_database_empty("media").await;
 

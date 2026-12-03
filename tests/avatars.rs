@@ -1,12 +1,12 @@
 use app::actions::avatars::{self, AvatarError};
-use app::config::media::Media;
+use app::jobs::ProcessAvatar;
 use app::models::User;
 use laravel::http::client::Attachment;
+use laravel::queue;
 use laravel::storage;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use spatie_image::image::{self, ImageFormat, Rgb, RgbImage};
-use spatie_image_optimizer::{OptimizerChain, Tool};
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(Vec::new());
@@ -29,6 +29,7 @@ async fn avatar_path(user: &User) -> laravel::Result<Option<String>> {
 #[laravel::test]
 async fn users_upload_a_square_jpeg_avatar(app: Application) -> laravel::Result<()> {
     let disk = storage::fake("public")?;
+    storage::fake("local")?;
     let user = User::factory().create().await?;
 
     app.post("/settings/avatar")
@@ -37,7 +38,7 @@ async fn users_upload_a_square_jpeg_avatar(app: Application) -> laravel::Result<
         .await
         .assert_redirect()
         .assert_valid(&["avatar"])
-        .assert_session_has("status", "Avatar updated.");
+        .assert_session_has("status", "Avatar uploaded.");
 
     let path = avatar_path(&user).await?.expect("avatar stored");
     assert!(path.starts_with(&format!("avatars/{}-", user.id)));
@@ -53,8 +54,30 @@ async fn users_upload_a_square_jpeg_avatar(app: Application) -> laravel::Result<
 }
 
 #[laravel::test]
+async fn avatars_are_cropped_on_the_queue(app: Application) -> laravel::Result<()> {
+    storage::fake("public")?;
+    storage::fake("local")?;
+    let queue = queue::fake();
+    let user = User::factory().create().await?;
+
+    app.post("/settings/avatar")
+        .acting_as(&user)
+        .attach("avatar", Attachment::from_data(png(800, 400), "me.png"))
+        .await
+        .assert_redirect()
+        .assert_valid(&["avatar"]);
+
+    queue
+        .assert_pushed_where::<ProcessAvatar>(|job| job.user.id == user.id && job.upload.starts_with(avatars::UPLOADS));
+    assert_eq!(avatar_path(&user).await?, None);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_new_avatar_replaces_the_old_file(app: Application) -> laravel::Result<()> {
     let disk = storage::fake("public")?;
+    storage::fake("local")?;
     let user = User::factory().create().await?;
 
     app.post("/settings/avatar")
@@ -82,6 +105,7 @@ async fn a_new_avatar_replaces_the_old_file(app: Application) -> laravel::Result
 #[laravel::test]
 async fn removing_the_avatar_deletes_the_file(app: Application) -> laravel::Result<()> {
     let disk = storage::fake("public")?;
+    storage::fake("local")?;
     let user = User::factory().create().await?;
     app.post("/settings/avatar")
         .acting_as(&user)
@@ -110,6 +134,7 @@ async fn removing_the_avatar_deletes_the_file(app: Application) -> laravel::Resu
 #[laravel::test]
 async fn only_reasonably_sized_images_are_accepted(app: Application) -> laravel::Result<()> {
     storage::fake("public")?;
+    storage::fake("local")?;
     let user = User::factory().create().await?;
 
     app.post("/settings/avatar")
@@ -149,45 +174,8 @@ fn rendering_rejects_bytes_that_are_not_an_image() {
     ));
 }
 
-fn temp_files() -> Vec<String> {
-    let prefix = format!("{}{}-", avatars::TEMP_PREFIX, std::process::id());
-    std::fs::read_dir(std::env::temp_dir())
-        .expect("temp dir")
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with(&prefix))
-        .collect()
-}
-
 fn assert_square_jpeg(bytes: &[u8]) {
     assert_eq!(image::guess_format(bytes).ok(), Some(ImageFormat::Jpeg));
     let avatar = image::load_from_memory(bytes).expect("decodable avatar");
     assert_eq!((avatar.width(), avatar.height()), (avatars::SIZE, avatars::SIZE));
-}
-
-#[test]
-fn the_optimizer_round_trip_keeps_a_valid_avatar_and_cleans_up() {
-    let avatar = avatars::render(&png(600, 300), Some(OptimizerChain::new())).expect("rendered");
-
-    assert_square_jpeg(&avatar);
-    assert_eq!(temp_files(), Vec::<String>::new());
-}
-
-#[test]
-fn a_failing_optimizer_keeps_the_unoptimized_avatar() {
-    // A binary path that does not exist: the tool fails to start, nothing runs.
-    let broken = OptimizerChain::new().throws(true).add_optimizer(
-        Tool::Jpegoptim
-            .with_options(["--strip-all"])
-            .set_binary_path("/nonexistent/bin"),
-    );
-
-    let avatar = avatars::render(&png(600, 300), Some(broken)).expect("rendered despite the optimizer");
-
-    assert_eq!(avatar, avatars::render(&png(600, 300), None).expect("rendered"));
-    assert_eq!(temp_files(), Vec::<String>::new());
-}
-
-#[laravel::test]
-async fn avatars_skip_the_optimizer_binaries_unless_enabled(_app: Application) {
-    assert!(!laravel::config().section::<Media>().optimize_images);
 }

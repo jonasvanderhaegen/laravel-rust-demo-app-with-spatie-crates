@@ -231,16 +231,16 @@ async fn authors_cannot_touch_other_authors_posts(app: Application) -> laravel::
     app.get(format!("/admin/posts/{}/edit", post.id))
         .acting_as(&author)
         .await
-        .assert_status(403);
+        .assert_status(404);
     app.put(format!("/admin/posts/{}", post.id))
         .acting_as(&author)
         .json(post_form("mine-now", "Hijacked"))
         .await
-        .assert_status(403);
+        .assert_status(404);
     app.delete(format!("/admin/posts/{}", post.id))
         .acting_as(&author)
         .await
-        .assert_status(403);
+        .assert_status(404);
 
     let unchanged = Post::find(post.id).await?.expect("post kept");
     assert_eq!(unchanged.slug, "theirs");
@@ -422,6 +422,18 @@ async fn pagination_links_keep_the_filters(app: Application) -> laravel::Result<
                         && url.contains("sort=slug")
                 })
         });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_cannot_publish_posts(app: Application) -> laravel::Result<()> {
+    let post = Post::factory().create().await?;
+    let publication = format!("/admin/posts/{}/publication", post.id);
+
+    app.put(&publication).await.assert_redirect_to("/login");
+    app.delete(&publication).await.assert_redirect_to("/login");
+    assert_eq!(Post::find(post.id).await?.expect("post").published_at, None);
 
     Ok(())
 }

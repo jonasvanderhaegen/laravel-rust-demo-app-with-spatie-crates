@@ -3,14 +3,9 @@ import { Form, Link } from '@inertiajs/react';
 import Button from '../../../components/Button';
 import PostFields, { type PostContent } from '../../../components/PostFields';
 import AppLayout from '../../../layouts/AppLayout';
+import type { Cover } from '../../../types/blog';
 
 type Status = 'draft' | 'scheduled' | 'published';
-
-interface Cover {
-    url: string;
-    thumb: string;
-    webp: string;
-}
 
 interface Props {
     post: PostContent & { id: number; status: Status; published_at: string | null };

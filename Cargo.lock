@@ -4905,6 +4905,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-temporary-directory"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5416732894ca6889b233941e287f3e8676d04e97a55cbfcc9d2e369beae87959"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5269,6 +5278,7 @@ dependencies = [
  "spatie-laravel-suspicious-login",
  "spatie-laravel-tags",
  "spatie-laravel-translatable",
+ "spatie-temporary-directory",
  "thiserror",
  "tokio",
  "tracing",

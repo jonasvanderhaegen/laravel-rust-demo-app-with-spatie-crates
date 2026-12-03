@@ -5,23 +5,22 @@ use laravel::container::Inject;
 use laravel::db::{self, Json};
 use laravel::http::Request;
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use spatie_medialibrary::MediaLibrary;
-use spatie_query_builder::{AllowedFilter, QueryBuilder, QueryBuilderRequest};
-use spatie_tags::{HasTags, TagQuery, Tags};
+use spatie_query_builder::{QueryBuilder, QueryBuilderRequest};
+use spatie_tags::{HasTags, Tags};
 
 use crate::models::{Post, PostAbilities, PostPolicy, PostStatus, User};
-use crate::support::filters::{bad_request, text, texts};
 use crate::support::locales;
 
 const MAX_TAGS: usize = 10;
 
-/// Text per locale; a blank field arrives as `null`.
+// A blank field arrives as `null`...
 type Translations = BTreeMap<String, Option<String>>;
 
 #[laravel::input]
@@ -60,7 +59,6 @@ pub struct UpdatePost {
     pub tags: Option<String>,
 }
 
-/// The validated, normalized content of a post form.
 struct Content {
     slug: String,
     title: Value,
@@ -144,37 +142,17 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
         query = query.filter(Post::user_id.eq(user.id));
     }
 
-    let tags = Tags::new(locales::DEFAULT)?;
-    let posts = QueryBuilder::new(query, QueryBuilderRequest::from_request(&request).map_err(bad_request)?)
+    let request = QueryBuilderRequest::from_request(&request).map_err(|error| laravel::Error::new(400, error))?;
+    let posts = QueryBuilder::new(query, request)
         .allowed_filters([
-            AllowedFilter::callback("search", |query, value| {
-                Ok(match text(value) {
-                    Some(search) => query.filter(Post::title_contains(&search)),
-                    None => query,
-                })
-            })
-            .delimiter(""),
-            AllowedFilter::callback("status", |query, value| {
-                Ok(match text(value).as_deref() {
-                    Some("draft") => query.filter(Post::published_at.is_null()),
-                    Some("scheduled") => query.filter(Post::published_at.is_future()),
-                    Some("published") => query.filter(Post::live()),
-                    _ => query,
-                })
-            }),
-            AllowedFilter::callback("tag", move |query, value| {
-                let names = texts(value);
-                if names.is_empty() {
-                    return Ok(query);
-                }
-                let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                Ok(query.with_any_tag_names(&tags, &names, None))
-            }),
+            Post::title_filter("search"),
+            Post::status_filter("status"),
+            Post::tag_filter("tag")?,
         ])
         .allowed_sorts(["updated_at", "published_at", "slug", "id"])
         .default_sort("-updated_at")
         .build()
-        .map_err(bad_request)?
+        .map_err(|error| laravel::Error::new(400, error))?
         .order_by(Post::id.desc())
         .paginate(20)
         .await?
@@ -238,7 +216,7 @@ pub async fn store(
     })
     .await?;
 
-    Ok(Redirect::to(format!("/admin/posts/{}/edit", post.id)).with("status", "Post created."))
+    Ok(redirect!(edit, &post).with("status", "Post created."))
 }
 
 pub async fn edit(
@@ -248,7 +226,7 @@ pub async fn edit(
 ) -> laravel::Result<Page> {
     let abilities = PostAbilities::of(&user).await?;
     if !abilities.can_update(&post) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(404));
     }
 
     let details = PostDetails {
@@ -287,12 +265,13 @@ pub async fn update(post: Post, Valid(form): Valid<UpdatePost>) -> laravel::Resu
 
     db::transaction(async |_| {
         let mut post = post;
-        post.update()
-            .slug(&content.slug)
-            .title(Json(content.title.clone()))
-            .excerpt(Json(content.excerpt.clone()))
-            .body(Json(content.body.clone()))
-            .await?;
+        update!(post {
+            slug: &content.slug,
+            title: Json(content.title.clone()),
+            excerpt: Json(content.excerpt.clone()),
+            body: Json(content.body.clone()),
+        })
+        .await?;
         sync_tags(&post, &content.tags).await
     })
     .await?;
@@ -305,7 +284,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, post: Post) -> la
 
     db::transaction(async |_| post.delete().await).await?;
 
-    Ok(Redirect::to("/admin/posts").with("status", "Post deleted."))
+    Ok(redirect!(index).with("status", "Post deleted."))
 }
 
 async fn sync_tags(post: &Post, names: &[String]) -> laravel::Result<()> {
@@ -316,7 +295,6 @@ async fn sync_tags(post: &Post, names: &[String]) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Keeps the non-blank translations, trimmed.
 fn translations(values: Translations) -> Map<String, Value> {
     values
         .into_iter()
@@ -328,7 +306,6 @@ fn translations(values: Translations) -> Map<String, Value> {
         .collect()
 }
 
-/// Tag names from a comma-separated list, trimmed and without duplicates.
 fn tag_names(list: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for name in list.split(',').map(str::trim).filter(|name| !name.is_empty()) {

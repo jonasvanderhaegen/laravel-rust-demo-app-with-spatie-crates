@@ -1,6 +1,9 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use app::models::Post;
 use app::support::locales;
-use laravel::db::Json;
+use laravel::db::{self, Json};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -157,6 +160,37 @@ async fn the_api_lists_published_posts_as_json(app: Application) -> laravel::Res
         .await
         .assert_ok()
         .assert_json_path_where::<Vec<Value>>("data", |rows| slugs(&rows) == ["rust"]);
+
+    Ok(())
+}
+
+async fn queries_for(app: &Application, uri: &str) -> usize {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+
+    app.get(uri).await.assert_ok();
+
+    count.load(Ordering::Relaxed)
+}
+
+#[laravel::test]
+async fn post_lists_load_tags_and_covers_in_a_fixed_number_of_queries(app: Application) -> laravel::Result<()> {
+    let tags = Tags::new(locales::DEFAULT)?;
+    app.get("/blog").await.assert_ok();
+
+    let mut counts = Vec::new();
+    for batch in 0..2 {
+        for n in 0..3 {
+            let post = published(&format!("post-{batch}-{n}"), json!({ "en": "Post" }), json!({})).await?;
+            post.taggable().sync_names(&tags, &["Rust"], None).await?;
+        }
+        counts.push((queries_for(&app, "/blog").await, queries_for(&app, "/api/posts").await));
+    }
+
+    assert_eq!(counts[0], counts[1], "(blog, api) queries with 3 posts, then 6");
 
     Ok(())
 }
