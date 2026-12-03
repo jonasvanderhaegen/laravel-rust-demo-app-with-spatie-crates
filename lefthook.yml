@@ -55,10 +55,15 @@ pre-push:
         - name: check
           run: npm run check
 
-# After a merge, pull or checkout, delete this app's build units that no build has written to for
-# 2 hours from the shared Laravel Rust build directory (scripts/prune-build.py). It never compiles,
-# never waits on a running build and never fails the git command. Skip it with
+# After a commit, merge, pull or checkout, delete this app's build units that no build has written
+# to for 2 hours from the shared Laravel Rust build directory (scripts/prune-build.py). It never
+# compiles, never waits on a running build and never fails the git command. Skip it with
 # LEFTHOOK_EXCLUDE=prune-build.
+post-commit:
+    jobs:
+        - name: prune-build
+          run: command -v python3 >/dev/null && python3 scripts/prune-build.py --quiet || true
+
 post-merge:
     jobs:
         - name: prune-build
