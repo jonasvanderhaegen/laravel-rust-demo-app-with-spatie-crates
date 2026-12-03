@@ -25,6 +25,8 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(spatie_markdown::service_provider());
             providers.add(spatie_medialibrary::service_provider());
             providers.add(spatie_query_builder::service_provider());
+            #[cfg(feature = "debugbar")]
+            providers.add(debugbar::DebugbarServiceProvider);
         })
         .with_config(|config, env| {
             // The package defaults to ipinfo.io lookups; only send login IPs out when asked to.

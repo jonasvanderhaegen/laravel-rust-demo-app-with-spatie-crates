@@ -33,6 +33,11 @@ spatie-laravel-suspicious-login = { version = "0.1", features = ["postgres"] }
 spatie-laravel-tags = { version = "0.1", features = ["database-postgres", "postgres"] }
 spatie-laravel-translatable = { version = "0.1", features = ["database-postgres"] }
 spatie-temporary-directory = "1"
+debugbar-for-laravel-rust = { version = "=1.0.3", optional = true }
+
+# A development tool: `npm run dev` turns it on; release builds and the test suite leave it out.
+[features]
+debugbar = ["dep:debugbar-for-laravel-rust"]
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
