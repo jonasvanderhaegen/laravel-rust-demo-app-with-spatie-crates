@@ -1,5 +1,4 @@
-mod support;
-
+use crate::support::user_with_role;
 use app::models::{Post, User};
 use app::seeders;
 use app::support::{access, locales};
@@ -10,7 +9,6 @@ use laravel::time::ToSpan;
 use serde_json::Value;
 use spatie_activitylog::{Activity, ModelRef};
 use spatie_tags::{HasTags, Tags};
-use support::user_with_role;
 
 async fn tag_names(post: &Post) -> laravel::Result<Vec<String>> {
     let tags = post.taggable().tags().get().await?;

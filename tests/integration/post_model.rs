@@ -1,5 +1,4 @@
-mod support;
-
+use crate::support::user_with_role;
 use app::models::{Post, PostPolicy, User};
 use app::seeders;
 use app::support::{access, locales};
@@ -9,7 +8,6 @@ use laravel::testing::prelude::*;
 use spatie_activitylog::Activity;
 use spatie_tags::{HasTags, TagQuery, Tags};
 use spatie_translatable::{HasTranslations, Translatable, TranslationQuery};
-use support::user_with_role;
 
 fn settings(locale: &str) -> Translatable {
     let mut settings = laravel::config::config().section::<Translatable>().clone();
