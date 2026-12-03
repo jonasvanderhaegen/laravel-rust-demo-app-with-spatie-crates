@@ -14,7 +14,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `tests/integration/` — Feature and direct component tests (`#[laravel::test]`), all built into one test binary: add a test file as `tests/integration/<name>.rs` plus `mod <name>;` in `tests/integration/main.rs`, and put shared helpers in `tests/integration/support/` (`use crate::support::...`). Don't add files directly under `tests/`: each one becomes its own test binary, and macOS scans every new binary on its first run (about 3 s each). This overrides the `tests/<name>.rs` examples in the `testing-laravel-rust-apps` skill.
 
 ## Commands
 

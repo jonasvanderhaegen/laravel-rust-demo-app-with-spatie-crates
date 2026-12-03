@@ -1,11 +1,9 @@
-mod support;
-
+use crate::support::user_with_role;
 use app::models::User;
 use app::seeders;
 use app::support::access;
 use laravel::testing::prelude::*;
 use spatie_permission::PermissionRegistrar;
-use support::user_with_role;
 
 async fn roles_of(user: &User) -> laravel::Result<Vec<String>> {
     let registrar = laravel::resolve::<PermissionRegistrar>().await?;

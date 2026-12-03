@@ -1,0 +1,17 @@
+mod activity;
+mod admin_posts;
+mod admin_users;
+mod api;
+mod auth;
+mod avatar_optimizer;
+mod avatars;
+mod blog;
+mod post_covers;
+mod post_model;
+mod process_avatar;
+mod scheduled_tasks;
+mod seeders;
+mod settings;
+mod support;
+mod suspicious_login;
+mod welcome;
