@@ -37,6 +37,7 @@ pub fn routes(route: &mut Router) {
             route.get("/admin/activity", admin::activity::index);
         });
 
+        route.redirect("/admin", "/admin/posts");
         route.get("/admin/posts", admin::posts::index);
         route.get("/admin/posts/create", admin::posts::create);
         route.post("/admin/posts", admin::posts::store);
