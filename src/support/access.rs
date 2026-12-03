@@ -1,5 +1,3 @@
-//! The application's roles and permissions, seeded by `seeders::roles`.
-
 pub const MANAGE_USERS: &str = "manage users";
 pub const VIEW_ACTIVITY: &str = "view activity";
 pub const CREATE_POSTS: &str = "create posts";

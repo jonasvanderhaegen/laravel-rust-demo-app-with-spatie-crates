@@ -1,4 +1,5 @@
 use crate::support::user_with_role;
+use app::http::handlers::{admin, sessions};
 use app::models::{Post, User};
 use app::seeders;
 use app::support::{access, locales};
@@ -23,15 +24,18 @@ async fn tag_names(post: &Post) -> laravel::Result<Vec<String>> {
 
 async fn listed_ids(app: &Application, user: &User, query: &str) -> Vec<i64> {
     let mut ids = Vec::new();
-    app.get(format!("/admin/posts?{query}"))
-        .acting_as(user)
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .satisfies::<Vec<Value>>("posts.data", |rows| {
-            ids = rows.iter().filter_map(|row| row["id"].as_i64()).collect();
-            true
-        });
+    app.get(format!(
+        "{}?{query}",
+        route!(admin::posts::index).expect("the posts route")
+    ))
+    .acting_as(user)
+    .await
+    .assert_ok()
+    .assert_inertia()
+    .satisfies::<Vec<Value>>("posts.data", |rows| {
+        ids = rows.iter().filter_map(|row| row["id"].as_i64()).collect();
+        true
+    });
     ids
 }
 
@@ -50,13 +54,18 @@ async fn guests_and_readers_cannot_manage_posts(app: Application) -> laravel::Re
     app.seed(seeders::roles).await;
     let reader = User::factory().create().await?;
 
-    app.get("/admin/posts").await.assert_redirect_to("/login");
-    app.get("/admin/posts").acting_as(&reader).await.assert_status(403);
-    app.get("/admin/posts/create")
+    app.get(route!(admin::posts::index)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.get(route!(admin::posts::index)?)
         .acting_as(&reader)
         .await
         .assert_status(403);
-    app.post("/admin/posts")
+    app.get(route!(admin::posts::create)?)
+        .acting_as(&reader)
+        .await
+        .assert_status(403);
+    app.post(route!(admin::posts::store)?)
         .acting_as(&reader)
         .json(post_form("hello", "Hello"))
         .await
@@ -74,7 +83,7 @@ async fn authors_see_only_their_own_posts(app: Application) -> laravel::Result<(
     let own = Post::factory().for_(Post::user, &author).create().await?;
     Post::factory().create().await?;
 
-    app.get("/admin/posts")
+    app.get(route!(admin::posts::index)?)
         .acting_as(&author)
         .await
         .assert_ok()
@@ -87,7 +96,7 @@ async fn authors_see_only_their_own_posts(app: Application) -> laravel::Result<(
         .missing("posts.data.0.user")
         .missing("posts.data.0.email");
 
-    app.get("/admin/posts")
+    app.get(route!(admin::posts::index)?)
         .acting_as(&editor)
         .await
         .assert_inertia()
@@ -132,11 +141,11 @@ async fn unknown_filters_and_sorts_are_bad_requests(app: Application) -> laravel
     app.seed(seeders::roles).await;
     let editor = user_with_role(access::EDITOR).await?;
 
-    app.get("/admin/posts?filter%5Buser_id%5D=1")
+    app.get(route!(admin::posts::index, "filter[user_id]" = 1)?)
         .acting_as(&editor)
         .await
         .assert_status(400);
-    app.get("/admin/posts?sort=body")
+    app.get(route!(admin::posts::index, sort = "body")?)
         .acting_as(&editor)
         .await
         .assert_status(400);
@@ -150,7 +159,7 @@ async fn authors_create_posts_with_translations_and_tags(app: Application) -> la
     let author = user_with_role(access::AUTHOR).await?;
     let other = User::factory().create().await?;
 
-    app.post("/admin/posts")
+    app.post(route!(admin::posts::store)?)
         .acting_as(&author)
         .json(json!({
             "slug": "Hello-World",
@@ -187,13 +196,13 @@ async fn post_input_is_validated(app: Application) -> laravel::Result<()> {
 
     let mut without_english = post_form("fresh", "");
     without_english["title"] = json!({ "nl": "Alleen Nederlands" });
-    app.post("/admin/posts")
+    app.post(route!(admin::posts::store)?)
         .acting_as(&author)
         .json(without_english)
         .await
         .assert_invalid(&["title.en"]);
 
-    app.post("/admin/posts")
+    app.post(route!(admin::posts::store)?)
         .acting_as(&author)
         .json(post_form("Taken", "Hello"))
         .await
@@ -201,7 +210,7 @@ async fn post_input_is_validated(app: Application) -> laravel::Result<()> {
 
     let mut unknown_locale = post_form("fresh", "Hello");
     unknown_locale["title"]["fr"] = json!("Bonjour");
-    app.post("/admin/posts")
+    app.post(route!(admin::posts::store)?)
         .acting_as(&author)
         .json(unknown_locale)
         .await
@@ -209,7 +218,7 @@ async fn post_input_is_validated(app: Application) -> laravel::Result<()> {
 
     let mut too_many_tags = post_form("fresh", "Hello");
     too_many_tags["tags"] = json!((1..=11).map(|n| format!("tag{n}")).collect::<Vec<_>>().join(","));
-    app.post("/admin/posts")
+    app.post(route!(admin::posts::store)?)
         .acting_as(&author)
         .json(too_many_tags)
         .await
@@ -226,16 +235,16 @@ async fn authors_cannot_touch_other_authors_posts(app: Application) -> laravel::
     let author = user_with_role(access::AUTHOR).await?;
     let post = create!(Post::factory() { slug: "theirs" }).await?;
 
-    app.get(format!("/admin/posts/{}/edit", post.id))
+    app.get(route!(admin::posts::edit, &post)?)
         .acting_as(&author)
         .await
         .assert_status(404);
-    app.put(format!("/admin/posts/{}", post.id))
+    app.put(route!(admin::posts::update, &post)?)
         .acting_as(&author)
         .json(post_form("mine-now", "Hijacked"))
         .await
         .assert_status(404);
-    app.delete(format!("/admin/posts/{}", post.id))
+    app.delete(route!(admin::posts::destroy, &post)?)
         .acting_as(&author)
         .await
         .assert_status(404);
@@ -254,7 +263,7 @@ async fn authors_update_their_own_posts(app: Application) -> laravel::Result<()>
     let tags = Tags::new(locales::DEFAULT)?;
     post.taggable().sync_names(&tags, &["Old"], None).await?;
 
-    app.get(format!("/admin/posts/{}/edit", post.id))
+    app.get(route!(admin::posts::edit, &post)?)
         .acting_as(&author)
         .await
         .assert_ok()
@@ -266,7 +275,7 @@ async fn authors_update_their_own_posts(app: Application) -> laravel::Result<()>
 
     let mut form = post_form("mine", "Updated");
     form["tags"] = json!("New");
-    app.put(format!("/admin/posts/{}", post.id))
+    app.put(route!(admin::posts::update, &post)?)
         .acting_as(&author)
         .json(form)
         .await
@@ -289,10 +298,10 @@ async fn deleting_a_post_removes_its_tag_links(app: Application) -> laravel::Res
         .sync_names(&Tags::new(locales::DEFAULT)?, &["Rust"], None)
         .await?;
 
-    app.delete(format!("/admin/posts/{}", post.id))
+    app.delete(route!(admin::posts::destroy, &post)?)
         .acting_as(&author)
         .await
-        .assert_redirect_to("/admin/posts");
+        .assert_redirect_to(route!(admin::posts::index)?);
 
     app.assert_database_empty("posts").await;
     app.assert_database_empty("taggables").await;
@@ -309,7 +318,7 @@ async fn only_editors_publish_and_unpublish(app: Application) -> laravel::Result
     let author = user_with_role(access::AUTHOR).await?;
     let editor = user_with_role(access::EDITOR).await?;
     let post = create!(Post::factory() { user: &author }).await?;
-    let publication = format!("/admin/posts/{}/publication", post.id);
+    let publication = route!(admin::post_publication::update, &post)?;
 
     app.put(&publication)
         .acting_as(&author)
@@ -346,7 +355,10 @@ async fn only_editors_publish_and_unpublish(app: Application) -> laravel::Result
         .assert_redirect();
     assert_eq!(Post::find(post.id).await?.expect("post").published_at, Some(later));
 
-    app.delete(&publication).acting_as(&editor).await.assert_redirect();
+    app.delete(route!(admin::post_publication::destroy, &post)?)
+        .acting_as(&editor)
+        .await
+        .assert_redirect();
     assert_eq!(Post::find(post.id).await?.expect("post").published_at, None);
 
     Ok(())
@@ -406,7 +418,7 @@ async fn pagination_links_keep_the_filters(app: Application) -> laravel::Result<
     let editor = user_with_role(access::EDITOR).await?;
     Post::factory().count(21).create().await?;
 
-    app.get("/admin/posts?filter%5Bstatus%5D=draft&sort=slug")
+    app.get(route!(admin::posts::index, "filter[status]" = "draft", sort = "slug")?)
         .acting_as(&editor)
         .await
         .assert_inertia()
@@ -427,10 +439,14 @@ async fn pagination_links_keep_the_filters(app: Application) -> laravel::Result<
 #[laravel::test]
 async fn guests_cannot_publish_posts(app: Application) -> laravel::Result<()> {
     let post = Post::factory().create().await?;
-    let publication = format!("/admin/posts/{}/publication", post.id);
+    let publication = route!(admin::post_publication::update, &post)?;
 
-    app.put(&publication).await.assert_redirect_to("/login");
-    app.delete(&publication).await.assert_redirect_to("/login");
+    app.put(&publication)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.delete(route!(admin::post_publication::destroy, &post)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
     assert_eq!(Post::find(post.id).await?.expect("post").published_at, None);
 
     Ok(())
@@ -442,7 +458,7 @@ async fn authors_cannot_unpublish(app: Application) -> laravel::Result<()> {
     let author = user_with_role(access::AUTHOR).await?;
     let post = create!(Post::factory().published() { user: &author }).await?;
 
-    app.delete(format!("/admin/posts/{}/publication", post.id))
+    app.delete(route!(admin::post_publication::destroy, &post)?)
         .acting_as(&author)
         .await
         .assert_status(403);
@@ -462,7 +478,7 @@ async fn republishing_a_live_post_keeps_its_date(app: Application) -> laravel::R
     let post = Post::factory().published().create().await?;
 
     app.travel(3.days());
-    app.put(format!("/admin/posts/{}/publication", post.id))
+    app.put(route!(admin::post_publication::update, &post)?)
         .acting_as(&editor)
         .json(json!({}))
         .await
@@ -482,10 +498,10 @@ async fn deleting_a_post_is_logged_with_who_did_it(app: Application) -> laravel:
     let editor = user_with_role(access::EDITOR).await?;
     let post = Post::factory().create().await?;
 
-    app.delete(format!("/admin/posts/{}", post.id))
+    app.delete(route!(admin::posts::destroy, &post)?)
         .acting_as(&editor)
         .await
-        .assert_redirect_to("/admin/posts");
+        .assert_redirect_to(route!(admin::posts::index)?);
 
     let deletions = Activity::query()
         .filter(Activity::log_name.eq("posts"))

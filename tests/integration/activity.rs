@@ -1,5 +1,6 @@
 use crate::support::user_with_role;
 use app::actions::audit;
+use app::http::handlers::{admin, dashboard, password, profile, registrations, sessions, welcome};
 use app::models::User;
 use app::seeders;
 use app::support::access;
@@ -20,10 +21,10 @@ async fn activities(event: &str) -> laravel::Result<Vec<Activity>> {
 async fn logging_in_is_recorded_with_the_ip(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.post("/login")
+    app.post(route!(sessions::store)?)
         .form([("email", user.email.as_str()), ("password", "password")])
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
 
     let logins = activities("login").await?;
     assert_eq!(logins.len(), 1);
@@ -38,7 +39,7 @@ async fn logging_in_is_recorded_with_the_ip(app: Application) -> laravel::Result
 async fn failed_logins_are_not_recorded_as_logins(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.post("/login")
+    app.post(route!(sessions::store)?)
         .form([("email", user.email.as_str()), ("password", "wrong")])
         .await
         .assert_invalid(&["email"]);
@@ -52,7 +53,10 @@ async fn failed_logins_are_not_recorded_as_logins(app: Application) -> laravel::
 async fn logging_out_is_recorded(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.post("/logout").acting_as(&user).await.assert_redirect_to("/");
+    app.post(route!(sessions::destroy)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(route!(welcome::show)?);
 
     let logouts = activities("logout").await?;
     assert_eq!(logouts.len(), 1);
@@ -65,7 +69,7 @@ async fn logging_out_is_recorded(app: Application) -> laravel::Result<()> {
 async fn profile_changes_are_attributed_to_the_signed_in_user(app: Application) -> laravel::Result<()> {
     let user = create!(User::factory() { name: "Old Name" }).await?;
 
-    app.put("/settings/profile")
+    app.put(route!(profile::update)?)
         .acting_as(&user)
         .form([("name", "New Name"), ("email", user.email.as_str())])
         .await
@@ -90,7 +94,7 @@ async fn role_changes_record_who_changed_what(app: Application) -> laravel::Resu
     let admin = user_with_role(access::ADMIN).await?;
     let author = user_with_role(access::AUTHOR).await?;
 
-    app.put(format!("/admin/users/{}/roles", author.id))
+    app.put(route!(admin::user_roles::update, &author)?)
         .acting_as(&admin)
         .json(json!({ "roles": [access::EDITOR] }))
         .await
@@ -109,7 +113,7 @@ async fn role_changes_record_who_changed_what(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn credentials_never_reach_the_activity_log(app: Application) -> laravel::Result<()> {
-    app.post("/register")
+    app.post(route!(registrations::store)?)
         .form([
             ("name", "Jane"),
             ("email", "jane@example.com"),
@@ -117,16 +121,16 @@ async fn credentials_never_reach_the_activity_log(app: Application) -> laravel::
             ("password_confirmation", "first-secret-phrase"),
         ])
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
     let user = User::first_where(User::email.eq("jane@example.com"))
         .await?
         .expect("the user registered");
 
-    app.post("/login")
+    app.post(route!(sessions::store)?)
         .json(json!({ "email": "jane@example.com", "password": "first-secret-phrase", "remember": true }))
         .await
-        .assert_redirect_to("/dashboard");
-    app.put("/settings/password")
+        .assert_redirect_to(route!(dashboard::show)?);
+    app.put(route!(password::update)?)
         .acting_as(&user)
         .form([
             ("current_password", "first-secret-phrase"),
@@ -158,7 +162,7 @@ async fn credentials_never_reach_the_activity_log(app: Application) -> laravel::
 
 #[laravel::test]
 async fn registering_records_the_first_login(app: Application) -> laravel::Result<()> {
-    app.post("/register")
+    app.post(route!(registrations::store)?)
         .form([
             ("name", "Jane"),
             ("email", "jane@example.com"),
@@ -166,7 +170,7 @@ async fn registering_records_the_first_login(app: Application) -> laravel::Resul
             ("password_confirmation", "a-secret-phrase"),
         ])
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
     let user = User::first_where(User::email.eq("jane@example.com"))
         .await?
         .expect("the user registered");
@@ -184,7 +188,7 @@ async fn the_activity_page_handles_entries_without_a_causer(app: Application) ->
     app.seed(seeders::roles).await;
     let editor = user_with_role(access::EDITOR).await?;
 
-    app.get("/admin/activity")
+    app.get(route!(admin::activity::index)?)
         .acting_as(&editor)
         .await
         .assert_ok()
@@ -201,8 +205,13 @@ async fn the_activity_page_requires_the_view_activity_permission(app: Applicatio
     app.seed(seeders::roles).await;
     let author = user_with_role(access::AUTHOR).await?;
 
-    app.get("/admin/activity").await.assert_redirect_to("/login");
-    app.get("/admin/activity").acting_as(&author).await.assert_status(403);
+    app.get(route!(admin::activity::index)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.get(route!(admin::activity::index)?)
+        .acting_as(&author)
+        .await
+        .assert_status(403);
 
     Ok(())
 }
@@ -213,7 +222,7 @@ async fn editors_can_browse_the_activity_log(app: Application) -> laravel::Resul
     let editor = user_with_role(access::EDITOR).await?;
     audit::logged_out(&editor).await?;
 
-    app.get("/admin/activity")
+    app.get(route!(admin::activity::index)?)
         .acting_as(&editor)
         .await
         .assert_ok()

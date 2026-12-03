@@ -1,3 +1,4 @@
+use app::http::handlers::{dashboard, sessions};
 use app::models::User;
 use laravel::mail;
 use laravel::testing::TestRequest;
@@ -9,7 +10,7 @@ use spatie_suspicious_login::drivers::LocationDriver;
 const BROWSER: &str = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36";
 
 fn log_in(app: &Application, ip: [u8; 4], email: &str, password: &str) -> TestRequest {
-    app.post("/login")
+    app.post(route!(sessions::store).expect("the login route"))
         .with_ip(ip)
         .header("user-agent", BROWSER)
         .form([("email", email), ("password", password)])
@@ -29,7 +30,7 @@ async fn an_unusual_login_warns_the_account_owner(app: Application) -> laravel::
 
     log_in(&app, [81, 82, 83, 84], &user.email, "password")
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
     for _ in 0..5 {
         log_in(&app, [9, 9, 9, 9], &user.email, "wrong")
             .await
@@ -37,7 +38,7 @@ async fn an_unusual_login_warns_the_account_owner(app: Application) -> laravel::
     }
     log_in(&app, [5, 6, 7, 8], &user.email, "password")
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
 
     mail.assert_queued_where::<SuspiciousLoginMail>(|queued| queued.has_to(&user.email));
 
@@ -58,7 +59,7 @@ async fn a_returning_device_is_not_flagged(app: Application) -> laravel::Result<
     let user = User::factory().create().await?;
 
     let first = log_in(&app, [81, 82, 83, 84], &user.email, "password").await;
-    first.assert_redirect_to("/dashboard");
+    first.assert_redirect_to(route!(dashboard::show)?);
     let device = first
         .cookie("suspicious_login_device")
         .expect("a device cookie is issued");
@@ -66,7 +67,7 @@ async fn a_returning_device_is_not_flagged(app: Application) -> laravel::Result<
     log_in(&app, [81, 82, 83, 84], &user.email, "password")
         .cookie("suspicious_login_device", device)
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
 
     mail.assert_queued_times::<SuspiciousLoginMail>(0);
     assert!(flagged().await?.is_empty());

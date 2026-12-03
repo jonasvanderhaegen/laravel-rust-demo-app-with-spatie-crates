@@ -1,5 +1,3 @@
-//! Security-relevant actions that are not model changes, recorded in the activity log.
-
 use std::net::IpAddr;
 
 use serde_json::{Value, json};

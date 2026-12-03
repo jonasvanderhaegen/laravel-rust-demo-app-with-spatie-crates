@@ -1,4 +1,5 @@
 use app::actions::avatars::{self, AvatarError};
+use app::http::handlers::{avatar, profile, sessions};
 use app::jobs::ProcessAvatar;
 use app::models::User;
 use laravel::http::client::Attachment;
@@ -32,7 +33,7 @@ async fn users_upload_a_square_jpeg_avatar(app: Application) -> laravel::Result<
     storage::fake("local")?;
     let user = User::factory().create().await?;
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach("avatar", Attachment::from_data(png(800, 400), "me.png"))
         .await
@@ -44,7 +45,7 @@ async fn users_upload_a_square_jpeg_avatar(app: Application) -> laravel::Result<
     assert!(path.starts_with(&format!("avatars/{}-", user.id)));
     assert_square_jpeg(&disk.get(&path).await?);
 
-    app.get("/settings/profile")
+    app.get(route!(profile::edit)?)
         .acting_as(&fresh(&user).await?)
         .await
         .assert_inertia()
@@ -60,7 +61,7 @@ async fn avatars_are_cropped_on_the_queue(app: Application) -> laravel::Result<(
     let queue = queue::fake();
     let user = User::factory().create().await?;
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach("avatar", Attachment::from_data(png(800, 400), "me.png"))
         .await
@@ -80,7 +81,7 @@ async fn a_new_avatar_replaces_the_old_file(app: Application) -> laravel::Result
     storage::fake("local")?;
     let user = User::factory().create().await?;
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach("avatar", Attachment::from_data(png(300, 300), "first.png"))
         .await
@@ -88,7 +89,7 @@ async fn a_new_avatar_replaces_the_old_file(app: Application) -> laravel::Result
     let first = avatar_path(&user).await?.expect("first avatar");
     app.travel(1.seconds());
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&fresh(&user).await?)
         .attach("avatar", Attachment::from_data(png(300, 300), "second.png"))
         .await
@@ -107,14 +108,14 @@ async fn removing_the_avatar_deletes_the_file(app: Application) -> laravel::Resu
     let disk = storage::fake("public")?;
     storage::fake("local")?;
     let user = User::factory().create().await?;
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach("avatar", Attachment::from_data(png(300, 300), "me.png"))
         .await
         .assert_redirect();
     let path = avatar_path(&user).await?.expect("avatar stored");
 
-    app.delete("/settings/avatar")
+    app.delete(route!(avatar::destroy)?)
         .acting_as(&fresh(&user).await?)
         .await
         .assert_redirect()
@@ -122,7 +123,7 @@ async fn removing_the_avatar_deletes_the_file(app: Application) -> laravel::Resu
 
     assert_eq!(avatar_path(&user).await?, None);
     disk.assert_missing(&path).await;
-    app.get("/settings/profile")
+    app.get(route!(profile::edit)?)
         .acting_as(&fresh(&user).await?)
         .await
         .assert_inertia()
@@ -137,13 +138,13 @@ async fn only_reasonably_sized_images_are_accepted(app: Application) -> laravel:
     storage::fake("local")?;
     let user = User::factory().create().await?;
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach("avatar", Attachment::from_data(b"<?php echo 1;".to_vec(), "me.php"))
         .await
         .assert_invalid(&["avatar"]);
 
-    app.post("/settings/avatar")
+    app.post(route!(avatar::store)?)
         .acting_as(&user)
         .attach(
             "avatar",
@@ -158,12 +159,16 @@ async fn only_reasonably_sized_images_are_accepted(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn guests_cannot_change_avatars(app: Application) {
-    app.post("/settings/avatar")
+async fn guests_cannot_change_avatars(app: Application) -> laravel::Result<()> {
+    app.post(route!(avatar::store)?)
         .attach("avatar", Attachment::from_data(png(10, 10), "me.png"))
         .await
-        .assert_redirect_to("/login");
-    app.delete("/settings/avatar").await.assert_redirect_to("/login");
+        .assert_redirect_to(route!(sessions::create)?);
+    app.delete(route!(avatar::destroy)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+
+    Ok(())
 }
 
 #[test]

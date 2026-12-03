@@ -3,7 +3,6 @@ use spatie_activitylog::{ModelRef, with_causer};
 
 use crate::models::User;
 
-/// Attributes model changes made during a request to the signed-in user.
 pub struct ActivityCauser;
 
 impl Middleware for ActivityCauser {

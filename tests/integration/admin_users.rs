@@ -1,4 +1,5 @@
 use crate::support::user_with_role;
+use app::http::handlers::{admin, sessions};
 use app::models::User;
 use app::seeders;
 use app::support::access;
@@ -14,8 +15,12 @@ async fn roles_of(user: &User) -> laravel::Result<Vec<String>> {
 }
 
 #[laravel::test]
-async fn guests_are_sent_to_login(app: Application) {
-    app.get("/admin/users").await.assert_redirect_to("/login");
+async fn guests_are_sent_to_login(app: Application) -> laravel::Result<()> {
+    app.get(route!(admin::users::index)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -23,7 +28,10 @@ async fn users_without_the_permission_are_forbidden(app: Application) -> laravel
     app.seed(seeders::roles).await;
     let author = user_with_role(access::AUTHOR).await?;
 
-    app.get("/admin/users").acting_as(&author).await.assert_status(403);
+    app.get(route!(admin::users::index)?)
+        .acting_as(&author)
+        .await
+        .assert_status(403);
 
     Ok(())
 }
@@ -34,7 +42,7 @@ async fn admins_see_every_user_with_their_roles(app: Application) -> laravel::Re
     let admin = user_with_role(access::ADMIN).await?;
     let editor = user_with_role(access::EDITOR).await?;
 
-    app.get("/admin/users")
+    app.get(route!(admin::users::index)?)
         .acting_as(&admin)
         .await
         .assert_ok()
@@ -61,7 +69,7 @@ async fn admins_can_change_a_users_roles(app: Application) -> laravel::Result<()
     let admin = user_with_role(access::ADMIN).await?;
     let author = user_with_role(access::AUTHOR).await?;
 
-    app.put(format!("/admin/users/{}/roles", author.id))
+    app.put(route!(admin::user_roles::update, &author)?)
         .acting_as(&admin)
         .json(json!({ "roles": [access::EDITOR, access::AUTHOR] }))
         .await
@@ -78,7 +86,7 @@ async fn unknown_roles_are_rejected(app: Application) -> laravel::Result<()> {
     let admin = user_with_role(access::ADMIN).await?;
     let author = user_with_role(access::AUTHOR).await?;
 
-    app.put(format!("/admin/users/{}/roles", author.id))
+    app.put(route!(admin::user_roles::update, &author)?)
         .acting_as(&admin)
         .json(json!({ "roles": ["superuser"] }))
         .await
@@ -94,7 +102,7 @@ async fn admins_cannot_remove_their_own_admin_role(app: Application) -> laravel:
     app.seed(seeders::roles).await;
     let admin = user_with_role(access::ADMIN).await?;
 
-    app.put(format!("/admin/users/{}/roles", admin.id))
+    app.put(route!(admin::user_roles::update, &admin)?)
         .acting_as(&admin)
         .json(json!({ "roles": [access::EDITOR] }))
         .await
@@ -110,7 +118,7 @@ async fn editors_cannot_change_roles(app: Application) -> laravel::Result<()> {
     app.seed(seeders::roles).await;
     let editor = user_with_role(access::EDITOR).await?;
 
-    app.put(format!("/admin/users/{}/roles", editor.id))
+    app.put(route!(admin::user_roles::update, &editor)?)
         .acting_as(&editor)
         .json(json!({ "roles": [access::ADMIN] }))
         .await
