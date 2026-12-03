@@ -1,5 +1,6 @@
 use app::actions::audit;
 use app::console::prune_login_attempts;
+use app::http::handlers::{dashboard, sessions};
 use app::models::User;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -28,10 +29,10 @@ async fn activity_older_than_a_year_is_cleaned(app: Application) -> laravel::Res
 #[laravel::test]
 async fn login_attempts_older_than_a_year_are_pruned(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    app.post("/login")
+    app.post(route!(sessions::store)?)
         .form([("email", user.email.as_str()), ("password", "password")])
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect_to(route!(dashboard::show)?);
     assert_eq!(AttemptRecord::query().get().await?.len(), 1);
 
     app.travel(366.days());

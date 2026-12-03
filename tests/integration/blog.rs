@@ -1,6 +1,10 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use app::http::handlers::{api, blog};
 use app::models::Post;
 use app::support::locales;
-use laravel::db::Json;
+use laravel::db::{self, Json};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -29,7 +33,7 @@ async fn readers_see_only_published_posts(app: Application) -> laravel::Result<(
     create!(Post::factory() { slug: "draft" }).await?;
     scheduled("later").await?;
 
-    app.get("/blog")
+    app.get(route!(blog::index)?)
         .await
         .assert_ok()
         .assert_inertia()
@@ -39,9 +43,9 @@ async fn readers_see_only_published_posts(app: Application) -> laravel::Result<(
         .missing("posts.data.0.body")
         .missing("posts.data.0.user_id");
 
-    app.get("/blog/draft").await.assert_status(404);
-    app.get("/blog/later").await.assert_status(404);
-    app.get("/blog/missing").await.assert_status(404);
+    app.get(route!(blog::show, "draft")?).await.assert_status(404);
+    app.get(route!(blog::show, "later")?).await.assert_status(404);
+    app.get(route!(blog::show, "missing")?).await.assert_status(404);
 
     Ok(())
 }
@@ -55,7 +59,7 @@ async fn posts_are_read_in_the_chosen_locale_with_an_english_fallback(app: Appli
     )
     .await?;
 
-    app.get("/blog/hello?locale=nl")
+    app.get(route!(blog::show, post = "hello", locale = "nl")?)
         .await
         .assert_ok()
         .assert_inertia()
@@ -64,7 +68,7 @@ async fn posts_are_read_in_the_chosen_locale_with_an_english_fallback(app: Appli
         .equals("post.title", "Hallo")
         .satisfies::<String>("post.html", |html| html.contains("Only in English"));
 
-    app.get("/blog/hello?locale=fr")
+    app.get(route!(blog::show, post = "hello", locale = "fr")?)
         .await
         .assert_inertia()
         .equals("locale", locales::DEFAULT)
@@ -82,7 +86,7 @@ async fn bodies_render_markdown_and_escape_raw_html(app: Application) -> laravel
     )
     .await?;
 
-    app.get("/blog/markdown")
+    app.get(route!(blog::show, "markdown")?)
         .await
         .assert_ok()
         .assert_inertia()
@@ -107,12 +111,12 @@ async fn the_blog_lists_newest_first_and_filters_by_tag(app: Application) -> lar
     older.taggable().sync_names(&tags, &["Rust"], None).await?;
     newer.taggable().sync_names(&tags, &["Gardening"], None).await?;
 
-    app.get("/blog")
+    app.get(route!(blog::index)?)
         .await
         .assert_inertia()
         .satisfies::<Vec<Value>>("posts.data", |rows| slugs(&rows) == ["newer", "older"]);
 
-    app.get("/blog?tag=rust")
+    app.get(route!(blog::index, tag = "rust")?)
         .await
         .assert_inertia()
         .equals("tag", "rust")
@@ -136,24 +140,24 @@ async fn the_api_lists_published_posts_as_json(app: Application) -> laravel::Res
     scheduled("later").await?;
     rust.taggable().sync_names(&tags, &["Rust"], None).await?;
 
-    app.get("/api/posts")
+    app.get(route!(api::posts::index)?)
         .await
         .assert_ok()
         .assert_json_path("total", 2)
         .assert_json_path_where::<Vec<Value>>("data", |rows| slugs(&rows) == ["garden", "rust"]);
 
-    app.get("/api/posts?sort=published_at&locale=nl")
+    app.get(route!(api::posts::index, sort = "published_at", locale = "nl")?)
         .await
         .assert_ok()
         .assert_json_path("data.0.slug", "rust")
         .assert_json_path("data.0.title", "Rust in productie");
 
-    app.get("/api/posts?filter%5Btag%5D=rust,unknown")
+    app.get(route!(api::posts::index, "filter[tag]" = "rust,unknown")?)
         .await
         .assert_ok()
         .assert_json_path_where::<Vec<Value>>("data", |rows| slugs(&rows) == ["rust"]);
 
-    app.get("/api/posts?filter%5Btitle%5D=PRODUCTIE")
+    app.get(route!(api::posts::index, "filter[title]" = "PRODUCTIE")?)
         .await
         .assert_ok()
         .assert_json_path_where::<Vec<Value>>("data", |rows| slugs(&rows) == ["rust"]);
@@ -161,10 +165,50 @@ async fn the_api_lists_published_posts_as_json(app: Application) -> laravel::Res
     Ok(())
 }
 
+async fn queries_for(app: &Application, uri: &str) -> usize {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+
+    app.get(uri).await.assert_ok();
+
+    count.load(Ordering::Relaxed)
+}
+
 #[laravel::test]
-async fn the_api_rejects_unknown_filters_and_sorts(app: Application) {
-    app.get("/api/posts?filter%5Buser_id%5D=1").await.assert_status(400);
-    app.get("/api/posts?sort=slug").await.assert_status(400);
+async fn post_lists_load_tags_and_covers_in_a_fixed_number_of_queries(app: Application) -> laravel::Result<()> {
+    let tags = Tags::new(locales::DEFAULT)?;
+    app.get(route!(blog::index)?).await.assert_ok();
+
+    let mut counts = Vec::new();
+    for batch in 0..2 {
+        for n in 0..3 {
+            let post = published(&format!("post-{batch}-{n}"), json!({ "en": "Post" }), json!({})).await?;
+            post.taggable().sync_names(&tags, &["Rust"], None).await?;
+        }
+        counts.push((
+            queries_for(&app, &route!(blog::index)?).await,
+            queries_for(&app, &route!(api::posts::index)?).await,
+        ));
+    }
+
+    assert_eq!(counts[0], counts[1], "(blog, api) queries with 3 posts, then 6");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_api_rejects_unknown_filters_and_sorts(app: Application) -> laravel::Result<()> {
+    app.get(route!(api::posts::index, "filter[user_id]" = 1)?)
+        .await
+        .assert_status(400);
+    app.get(route!(api::posts::index, sort = "slug")?)
+        .await
+        .assert_status(400);
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -174,7 +218,7 @@ async fn blog_pages_keep_the_locale_and_tag_in_their_links(app: Application) -> 
         post.taggable().sync_names(&tags, &["Rust"], None).await?;
     }
 
-    app.get("/blog?locale=nl&tag=Rust")
+    app.get(route!(blog::index, locale = "nl", tag = "Rust")?)
         .await
         .assert_inertia()
         .equals("posts.last_page", 2)
@@ -193,7 +237,7 @@ async fn blog_pages_keep_the_locale_and_tag_in_their_links(app: Application) -> 
 async fn the_api_paginates(app: Application) -> laravel::Result<()> {
     Post::factory().published().count(16).create().await?;
 
-    app.get("/api/posts?page=2")
+    app.get(route!(api::posts::index, page = 2)?)
         .await
         .assert_ok()
         .assert_json_path("current_page", 2)

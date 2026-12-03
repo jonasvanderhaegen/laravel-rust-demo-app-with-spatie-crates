@@ -8,7 +8,7 @@ use laravel::validation::ValidRequest;
 use spatie_suspicious_login::SuspiciousLogin;
 
 use crate::actions::audit;
-use crate::http::handlers::dashboard;
+use crate::http::handlers::{dashboard, welcome};
 use crate::models::User;
 
 #[laravel::input]
@@ -65,5 +65,5 @@ pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redi
         audit::logged_out(&user).await?;
     }
 
-    Ok(Redirect::to("/"))
+    Ok(redirect!(welcome::show))
 }

@@ -3,7 +3,7 @@ use spatie_permission::{MiddlewareKind, PermissionMiddleware, PermissionRegistra
 
 use crate::models::User;
 
-/// Lets through only users holding the permission, directly or through a role. Install inside `Authenticate`.
+// Install inside `Authenticate`...
 pub fn permission(name: &'static str) -> RequirePermission {
     RequirePermission(name)
 }

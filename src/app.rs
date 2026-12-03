@@ -37,7 +37,6 @@ pub fn configure() -> ApplicationBuilder {
             translatable.locales = locales::SUPPORTED.map(String::from).to_vec();
             translatable.fallback_locale = Some(locales::DEFAULT.to_owned());
 
-            // Posts are written in GitHub-flavored Markdown with linkable headings.
             // Raw HTML stays escaped: authors are not trusted with markup.
             let markdown = config.section_mut::<spatie_markdown::MarkdownConfig>();
             markdown.renderer = markdown

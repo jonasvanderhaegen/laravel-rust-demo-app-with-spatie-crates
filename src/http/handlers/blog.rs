@@ -1,59 +1,18 @@
 use laravel::container::Inject;
 use laravel::inertia::{self, Page, props};
-use laravel::pagination::Paginator;
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use serde::Serialize;
 use spatie_markdown::MarkdownConfig;
 use spatie_medialibrary::MediaLibrary;
 use spatie_tags::{TagQuery, Tags};
 
-use crate::models::{Cover, Post};
+use crate::models::{Post, PostSummary};
 use crate::support::locales;
 
 #[laravel::query]
 pub struct BlogQuery {
     pub locale: Option<String>,
     pub tag: Option<String>,
-}
-
-/// A published post as readers see it, in one locale.
-#[derive(Serialize)]
-pub struct PostSummary {
-    pub slug: String,
-    pub title: String,
-    pub excerpt: String,
-    pub published_at: Option<Timestamp>,
-    pub tags: Vec<String>,
-    pub cover: Option<Cover>,
-}
-
-impl PostSummary {
-    pub async fn of(post: &Post, locale: &str, library: &MediaLibrary) -> laravel::Result<Self> {
-        Ok(Self {
-            slug: post.slug.clone(),
-            title: post.translated("title", locale),
-            excerpt: post.translated("excerpt", locale),
-            published_at: post.published_at,
-            tags: post.tag_names().await?,
-            cover: post.cover(library).await?,
-        })
-    }
-
-    /// Summarizes one page of posts, keeping its pagination links.
-    pub async fn page(
-        posts: Paginator<Post>,
-        locale: &str,
-        library: &MediaLibrary,
-    ) -> laravel::Result<Paginator<Self>> {
-        let mut summaries = Vec::with_capacity(posts.items().len());
-        for post in posts.items() {
-            summaries.push(Self::of(post, locale, library).await?);
-        }
-
-        let mut summaries = summaries.into_iter();
-        Ok(posts.map(|_| summaries.next().expect("one summary per post")))
-    }
 }
 
 #[derive(Serialize)]

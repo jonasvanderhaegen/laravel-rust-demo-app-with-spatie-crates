@@ -32,6 +32,7 @@ spatie-laravel-query-builder = "0.1"
 spatie-laravel-suspicious-login = { version = "0.1", features = ["postgres"] }
 spatie-laravel-tags = { version = "0.1", features = ["database-postgres", "postgres"] }
 spatie-laravel-translatable = { version = "0.1", features = ["database-postgres"] }
+spatie-temporary-directory = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

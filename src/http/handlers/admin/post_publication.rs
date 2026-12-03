@@ -1,13 +1,14 @@
+use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::models::{Post, PostPolicy};
 
 #[laravel::input]
-#[validate(authorize(PostPolicy::publish))]
+#[validate(authorize(PostPolicy::publish, route("post")))]
 pub struct Publication {
-    /// When to publish. Absent or already passed means now, or the original
-    /// date for a post that is already live, so republishing keeps it.
+    // Absent or already passed means now, or the original date for a post that is
+    // already live, so republishing keeps it...
     #[serde(default)]
     pub publish_at: Option<Timestamp>,
 }
@@ -18,7 +19,10 @@ pub async fn update(mut post: Post, Valid(form): Valid<Publication>) -> laravel:
     let publish_at = form.publish_at.filter(|at| *at > now).or(live_since).unwrap_or(now);
 
     if post.published_at != Some(publish_at) {
-        post.update().published_at(publish_at).await?;
+        update!(post {
+            published_at: publish_at
+        })
+        .await?;
     }
 
     let status = if publish_at > now {
@@ -30,7 +34,10 @@ pub async fn update(mut post: Post, Valid(form): Valid<Publication>) -> laravel:
 }
 
 pub async fn destroy(mut post: Post, Valid(_): Valid<Publication>) -> laravel::Result<Redirect> {
-    post.update().published_at(None::<Timestamp>).await?;
+    update!(post {
+        published_at: None::<Timestamp>
+    })
+    .await?;
 
     Ok(Redirect::back().with("status", "Post unpublished."))
 }

@@ -3,7 +3,8 @@ use laravel::http::UploadedFile;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::avatars::{self, AvatarError};
+use crate::actions::avatars;
+use crate::jobs::ProcessAvatar;
 use crate::models::User;
 
 #[laravel::input]
@@ -14,16 +15,17 @@ pub struct AvatarUpload {
 }
 
 pub async fn store(
-    Authenticated(mut user): Authenticated<User>,
+    Authenticated(user): Authenticated<User>,
     Valid(form): Valid<AvatarUpload>,
 ) -> laravel::Result<Redirect> {
-    let source = form.avatar.bytes().await?;
-
-    match avatars::replace(&mut user, source).await {
-        Ok(()) => Ok(Redirect::back().with("status", "Avatar updated.")),
-        Err(AvatarError::Storage(error)) => Err(error),
-        Err(error) => invalid!(avatar => error.to_string()),
+    if let Err(error) = avatars::check(&form.avatar.bytes().await?) {
+        invalid!(avatar => error.to_string());
     }
+
+    let upload = form.avatar.store(avatars::UPLOADS).disk("local").await?;
+    ProcessAvatar { user, upload }.dispatch().await?;
+
+    Ok(Redirect::back().with("status", "Avatar uploaded."))
 }
 
 pub async fn destroy(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Redirect> {

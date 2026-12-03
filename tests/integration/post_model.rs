@@ -125,11 +125,12 @@ async fn authors_manage_only_their_own_posts(app: Application) -> laravel::Resul
     assert!(author.can(PostPolicy::delete, &own).await?);
     assert!(!author.can(PostPolicy::update, &other).await?);
     assert!(!author.can(PostPolicy::delete, &other).await?);
-    assert!(!author.can(PostPolicy::publish, ()).await?);
+    assert!(!author.can(PostPolicy::publish, &own).await?);
+    assert!(!author.can(PostPolicy::publish, &other).await?);
 
     assert!(editor.can(PostPolicy::update, &other).await?);
     assert!(editor.can(PostPolicy::delete, &other).await?);
-    assert!(editor.can(PostPolicy::publish, ()).await?);
+    assert!(editor.can(PostPolicy::publish, &other).await?);
 
     let reader = User::factory().create().await?;
     assert!(!reader.can(PostPolicy::create, ()).await?);

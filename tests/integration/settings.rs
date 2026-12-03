@@ -1,19 +1,26 @@
+use app::http::handlers::{password, profile, sessions};
 use app::models::User;
 use laravel::hash::{self, Password};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn settings_pages_require_authentication(app: Application) {
-    app.get("/settings/profile").await.assert_redirect_to("/login");
-    app.get("/settings/password").await.assert_redirect_to("/login");
+async fn settings_pages_require_authentication(app: Application) -> laravel::Result<()> {
+    app.get(route!(profile::edit)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+    app.get(route!(password::edit)?)
+        .await
+        .assert_redirect_to(route!(sessions::create)?);
+
+    Ok(())
 }
 
 #[laravel::test]
 async fn users_see_their_profile(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.get("/settings/profile")
+    app.get(route!(profile::edit)?)
         .acting_as(&user)
         .await
         .assert_ok()
@@ -29,7 +36,7 @@ async fn users_see_their_profile(app: Application) -> laravel::Result<()> {
 async fn users_can_update_their_profile(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.put("/settings/profile")
+    app.put(route!(profile::update)?)
         .acting_as(&user)
         .form([("name", "Jane Doe"), ("email", "Jane@Example.com")])
         .await
@@ -49,7 +56,7 @@ async fn the_email_must_stay_unique(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     create!(User::factory() { email: "taken@example.com" }).await?;
 
-    app.put("/settings/profile")
+    app.put(route!(profile::update)?)
         .acting_as(&user)
         .form([("name", user.name.as_str()), ("email", "TAKEN@example.com")])
         .await
@@ -65,7 +72,7 @@ async fn the_email_must_stay_unique(app: Application) -> laravel::Result<()> {
 async fn users_can_keep_their_own_email(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.put("/settings/profile")
+    app.put(route!(profile::update)?)
         .acting_as(&user)
         .form([("name", "Renamed"), ("email", user.email.as_str())])
         .await
@@ -79,7 +86,7 @@ async fn users_can_keep_their_own_email(app: Application) -> laravel::Result<()>
 async fn users_can_change_their_password(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.put("/settings/password")
+    app.put(route!(password::update)?)
         .acting_as(&user)
         .form([
             ("current_password", "password"),
@@ -100,7 +107,7 @@ async fn users_can_change_their_password(app: Application) -> laravel::Result<()
 async fn the_current_password_must_match(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    app.put("/settings/password")
+    app.put(route!(password::update)?)
         .acting_as(&user)
         .form([
             ("current_password", "not-my-password"),
