@@ -76,6 +76,19 @@ async fn guests_and_readers_cannot_manage_posts(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn admin_redirects_signed_in_users_to_the_post_list(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/admin").await.assert_redirect_to(route!(sessions::create)?);
+    app.get("/admin")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(route!(admin::posts::index)?);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn authors_see_only_their_own_posts(app: Application) -> laravel::Result<()> {
     app.seed(seeders::roles).await;
     let author = user_with_role(access::AUTHOR).await?;
