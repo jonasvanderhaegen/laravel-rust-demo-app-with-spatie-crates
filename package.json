@@ -19,7 +19,7 @@
         "@tailwindcss/vite": "^4.3.5",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
-        "@vitejs/plugin-react": "^6.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "tailwindcss": "^4.3.3",
@@ -30,11 +30,11 @@
     "devDependencies": {
         "@types/node": "^26.6.11",
         "@vgpu/wgsl": "^0.6.0",
-        "concurrently": "^10.0.7",
+        "concurrently": "^10.1.0",
         "laravel-vite-plugin": "^3.2.1",
-        "lefthook": "2.2.4",
+        "lefthook": "2.3.2",
         "nodemon": "3.1.14",
-        "vite-plus": "1.8.0"
+        "vite-plus": "1.10.0"
     },
     "overrides": {
         "@modelcontextprotocol/server": "^2.3.0",
